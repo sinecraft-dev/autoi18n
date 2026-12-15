@@ -87,6 +87,7 @@ public final class AutoI18nRuntime {
 	private static volatile CancellationToken currentCancel;
 	private static volatile boolean startupScanStarted;
 	private static volatile boolean startupScanFinished;
+	private static volatile boolean pendingOpenConfig;
 	private static volatile Set<String> lastInjectedKeys = Collections.emptySet();
 	private static int smokeTicks;
 	private static int smokeTabsVisited;
@@ -139,6 +140,13 @@ public final class AutoI18nRuntime {
 	public static void onClientTick() {
 		if (!initialized) {
 			return;
+		}
+		if (pendingOpenConfig) {
+			ClientPlatform client = platform;
+			if (client != null && client.isClientReady()) {
+				pendingOpenConfig = false;
+				client.openConfigScreen();
+			}
 		}
 		drainUiQueue();
 		if (!startupScanStarted) {
@@ -747,10 +755,9 @@ public final class AutoI18nRuntime {
 	}
 
 	public static void openConfig() {
-		ClientPlatform client = platform;
-		if (client != null && client.isClientReady()) {
-			client.openConfigScreen();
-		}
+		// ChatScreen closes itself right after a client command returns, so opening the screen
+		// synchronously from /autoi18n config would immediately replace it again. Defer to the next tick.
+		pendingOpenConfig = true;
 	}
 
 	public static void applyConfig(AutoI18nConfig updated, boolean packRelevantChanged) {

@@ -208,7 +208,7 @@
   "autoi18n.command.status_no_lang": "Warning: %s mod(s) have no en_us lang file and may contain hardcoded strings.",
 
   "autoi18n.toast.scan_done.title": "AutoI18n scan complete",
-  "autoi18n.toast.missing_found": "%s missing key(s) for %s. Open settings to review and translate; nothing was sent automatically.",
+  "autoi18n.toast.missing_found": "%s missing key(s) for %s. Run /autoi18n config or open settings from Mod Menu to review and translate; nothing was sent automatically.",
   "autoi18n.toast.busy.title": "AutoI18n is busy",
   "autoi18n.toast.busy.message": "Wait for the current operation to finish or press Stop first.",
   "autoi18n.toast.nothing_to_translate.title": "AutoI18n",

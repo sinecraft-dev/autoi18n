@@ -75,7 +75,7 @@ Java 版本随 Minecraft 版本：1.20.1 使用 Java 17，1.21.x 使用 Java 21�
 ### 安装与快速上手
 
 1. 根据你的加载器与 Minecraft 版本选择对应的 `autoi18n-<loader>-<mc版本>-0.1.0.jar` 放入实例 `mods/` 目录；Fabric 版本需要安装 Fabric API，可选安装 ModMenu。
-2. 启动游戏后通过 ModMenu、快捷键（默认不占用按键，可在按键设置中配置）或 `/autoi18n config` 打开设置。
+2. 启动游戏后打开设置：在聊天框输入 `/autoi18n config`；或打开 Mod Menu → 选择 AutoI18n → 点击配置按钮；或进入“选项 → 控制 → 按键绑定 → AutoI18n”为“AutoI18n：打开设置”绑定一个按键（默认不占用按键）。
 3. 在 **Providers** 页配置翻译服务：填写 `baseUrl`、`model` 等字段；密钥可直接填写或写成 `env:环境变量名`（例如 `env:OPENAI_API_KEY`）。点击 **Test Connection** 可发送一条简短示例验证配置。
 4. 在 **General** 页选择目标语言（跟随游戏语言或固定 locale），点击 **Save & Apply**。
 5. 在 **Namespaces** 页确认扫描结果，点击单个 namespace 的 **Translate** 或 **Translate All**；后台完成后生成资源包并自动重载，游戏内立即生效。**Stop** 可在当前请求步骤结束后安全取消。
@@ -167,7 +167,7 @@ config/autoi18n/
 .\gradlew.bat :neoforge-26.4:runClient # 在开发环境中启动对应平台的客户端（fabric-1.20.1 / neoforge-1.21.11 / forge-1.20.1 等同理）
 ```
 
-- 57 个 JUnit 5 测试覆盖：语言扫描（目录与 jar 归档根路径）/合并/覆盖率与差集、占位符与格式校验、缓存命中与源文变化失效、手工缓存编辑识别、覆盖文件优先级与非法覆盖、批量 JSON 解析（含代码块包裹与缺失 key）、重试/退避/回退/取消、非可重试错误快速失败、覆盖机器译文跟踪、15 个 Provider 的请求构造与响应解析/签名（Baidu MD5、Youdao v3、Tencent TC3、Aliyun RPC、Volcengine V4、AWS SigV4）、密钥 `env:` 引用与脱敏、真实 localhost HTTP 传输与超时、生成资源包与导出报告、模组语言文件完整性（210 key 对齐且占位符一致）、语言表注入时对不可变 `Map` 的合并处理，以及跨版本 `ConfigUi` 四标签渲染、标签切换与 Done 关闭流程。
+- 58 个 JUnit 5 测试覆盖：语言扫描（目录与 jar 归档根路径）/合并/覆盖率与差集、占位符与格式校验、缓存命中与源文变化失效、手工缓存编辑识别、覆盖文件优先级与非法覆盖、批量 JSON 解析（含代码块包裹与缺失 key）、重试/退避/回退/取消、非可重试错误快速失败、覆盖机器译文跟踪、15 个 Provider 的请求构造与响应解析/签名（Baidu MD5、Youdao v3、Tencent TC3、Aliyun RPC、Volcengine V4、AWS SigV4）、密钥 `env:` 引用与脱敏、真实 localhost HTTP 传输与超时、生成资源包与导出报告、模组语言文件完整性（210 key 对齐且占位符一致）、语言表注入时对不可变 `Map` 的合并处理，跨版本 `ConfigUi` 四标签渲染、标签切换与 Done 关闭流程，以及 `/autoi18n config` 打开设置页时延迟到下一客户端 tick 的处理。
 - 游戏内验证：在 Minecraft 26.4 Fabric 开发客户端中验证了生成的资源包被识别、选中且为 required/TOP；重载后 `ja_jp` 覆盖文本即时生效；使用本地 mock OpenAI 服务完成端到端自动翻译（批量请求、缓存写入、语言文件生成、热重载、游戏内语言查询命中机器译文）；自动打开配置页并依次切换 General / Providers / Namespaces / Report & Logs 四个标签页完成构建与渲染。在 Minecraft 26.4 NeoForge 开发客户端中验证了模组扫描（目录内容根 + 语言命名空间识别）、扫描后自动重载、三参 `ClientLanguage` 注入（`ja_jp` 覆盖文本命中）、配置页自动打开与四标签切换。在 Minecraft 1.20.1 Forge 开发客户端中验证了模组扫描（安全 JAR 内容根 + 语言命名空间识别）、扫描后自动重载、`ClientLanguage` 注入（`ja_jp` 覆盖文本命中），以及在开发环境模组加载提示页上打开配置页并依次切换 General / Providers / Namespaces / Report & Logs 四个标签页。
 
 ### 项目结构
@@ -249,7 +249,7 @@ Java follows the Minecraft version: Java 17 for 1.20.1, Java 21 for 1.21.x and J
 ### Quick start
 
 1. Pick the `autoi18n-<loader>-<mc version>-0.1.0.jar` that matches your loader and Minecraft version and put it into the instance `mods/` folder; Fabric builds need Fabric API, and ModMenu is optional.
-2. Open settings from ModMenu, a key binding (no default key assigned) or `/autoi18n config`.
+2. Open settings after launch: run `/autoi18n config` in chat, open Mod Menu → AutoI18n → Configure, or bind a key to “AutoI18n: Open Settings” under Options → Controls → Key Binds → AutoI18n (no default key assigned).
 3. On **Providers**, configure your translation service: fill `baseUrl`, `model` and related fields. Secrets may be literal values or `env:VARIABLE_NAME` references (e.g. `env:OPENAI_API_KEY`). **Test Connection** sends one short sample.
 4. On **General**, choose whether the target locale follows the game or is fixed, then press **Save & Apply**.
 5. On **Namespaces**, review the scan and press **Translate** for one namespace or **Translate All**. When finished, the generated pack is rebuilt and resources reload automatically. **Stop** cancels safely after the current request step.
@@ -335,7 +335,7 @@ The project is a single Gradle 9.8.2 multi-module build with the Gradle Wrapper 
 .\gradlew.bat :neoforge-26.4:runClient # launch that platform's development client (same for fabric-1.20.1, neoforge-1.21.11, forge-1.20.1, ...)
 ```
 
-- 57 JUnit 5 tests cover language scanning (directory and jar archive roots)/merging/coverage/diff, placeholder validation, cache hits and source-change invalidation, manual cache-edit detection, override precedence and invalid overrides, batched JSON parsing (fenced output, partial mappings), retry/backoff/fallback/cancel, fail-fast non-retryable errors, overwritten machine translation tracking, request construction/response parsing/signing for all 15 providers (Baidu MD5, Youdao v3, Tencent TC3, Aliyun RPC, Volcengine V4, AWS SigV4), `env:` secret resolution and redaction, real localhost HTTP transport with timeout, generated resource pack and export report, mod language file parity (210 aligned keys with matching placeholders), merging into the immutable language map during injection, and the cross-version `ConfigUi` four-tab rendering, tab switching and Done close flow.
+- 58 JUnit 5 tests cover language scanning (directory and jar archive roots)/merging/coverage/diff, placeholder validation, cache hits and source-change invalidation, manual cache-edit detection, override precedence and invalid overrides, batched JSON parsing (fenced output, partial mappings), retry/backoff/fallback/cancel, fail-fast non-retryable errors, overwritten machine translation tracking, request construction/response parsing/signing for all 15 providers (Baidu MD5, Youdao v3, Tencent TC3, Aliyun RPC, Volcengine V4, AWS SigV4), `env:` secret resolution and redaction, real localhost HTTP transport with timeout, generated resource pack and export report, mod language file parity (210 aligned keys with matching placeholders), merging into the immutable language map during injection, the cross-version `ConfigUi` four-tab rendering, tab switching and Done close flow, and deferring the settings screen opened by `/autoi18n config` to the next client tick.
 - Verified in a Minecraft 26.4 Fabric development client: the generated pack is discovered, selected and reported as required/TOP; a reload makes an override visible immediately in `ja_jp`; an end-to-end run against a local mock OpenAI-compatible server performed batched translation, wrote caches and language files, hot-reloaded resources and resolved the machine translation in-game; the settings screen opened and cycled through General / Providers / Namespaces / Report & Logs. In a Minecraft 26.4 NeoForge development client the run verified mod scanning across content roots and language namespaces, the reload after scanning, the three-argument `ClientLanguage` injection (resolving an override in `ja_jp`), and the settings screen opening and cycling all four tabs. In a Minecraft 1.20.1 Forge development client the run verified mod scanning across secure jar content roots and language namespaces, the reload after scanning, `ClientLanguage` injection (resolving an override in `ja_jp`), and the settings screen opening over the development-environment mod loading notice and cycling through General / Providers / Namespaces / Report & Logs.
 
 ### Project layout

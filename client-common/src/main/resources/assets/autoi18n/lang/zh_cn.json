@@ -208,7 +208,7 @@
   "autoi18n.command.status_no_lang": "警告：有 %s 个模组没有 en_us 语言文件，可能存在硬编码字符串。",
 
   "autoi18n.toast.scan_done.title": "AutoI18n 扫描完成",
-  "autoi18n.toast.missing_found": "发现 %s 个缺少 %s 译文的 key。请打开设置确认并手动开始翻译；没有自动发送任何请求。",
+  "autoi18n.toast.missing_found": "发现 %s 个缺少 %s 译文的 key。输入 /autoi18n config 或通过 Mod Menu 打开设置后手动翻译；未自动发送请求。",
   "autoi18n.toast.busy.title": "AutoI18n 正忙",
   "autoi18n.toast.busy.message": "请等待当前操作完成，或先点击“停止”。",
   "autoi18n.toast.nothing_to_translate.title": "AutoI18n",
