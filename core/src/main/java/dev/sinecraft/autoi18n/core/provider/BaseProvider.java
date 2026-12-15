@@ -35,6 +35,22 @@ public abstract class BaseProvider implements TranslationProvider {
 		return value.isEmpty() ? fallback : value;
 	}
 
+	/**
+	 * Optional per-provider HTTP proxy from the {@code proxy} setting (for example {@code http://127.0.0.1:7890}).
+	 */
+	protected URI proxyUri() throws ProviderException {
+		String value = setting("proxy");
+		if (value.isEmpty()) {
+			return null;
+		}
+		String normalized = value.contains("://") ? value : "http://" + value;
+		URI uri = JdkHttpTransport.parseUri(normalized);
+		if (uri.getHost() == null || uri.getHost().isBlank() || uri.getPort() < 0) {
+			throw ProviderException.config("Proxy must look like http://host:port");
+		}
+		return uri;
+	}
+
 	protected String requireSetting(String key) throws ProviderException {
 		String value = setting(key);
 		if (value.isEmpty()) {
@@ -74,9 +90,10 @@ public abstract class BaseProvider implements TranslationProvider {
 	protected HttpResponseData send(String method, String url, Map<String, String> headers, String body,
 			CancellationToken cancel) throws ProviderException {
 		URI uri = JdkHttpTransport.parseUri(url);
+		URI proxy = proxyUri();
 		Map<String, String> safeHeaders = new LinkedHashMap<>(headers == null ? Map.of() : headers);
 		try {
-			return context.transport().send(new HttpRequestSpec(method, uri, safeHeaders, body, context.timeoutSeconds()), cancel);
+			return context.transport().send(new HttpRequestSpec(method, uri, safeHeaders, body, context.timeoutSeconds(), proxy), cancel);
 		} catch (ProviderException e) {
 			String safe = SecretRedactor.sanitize(e.getMessage(), profile);
 			if (safe.equals(e.getMessage())) {

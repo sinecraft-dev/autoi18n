@@ -35,7 +35,7 @@ Client-side runtime i18n mod for mainstream Minecraft versions and multiple mod 
 - **客户端命令**：`/autoi18n translate [namespace|all]`、`/autoi18n export`、`/autoi18n status`、`/autoi18n reload`、`/autoi18n config`。
 - **ModMenu 集成**：四个 Fabric 版本均提供 `modmenu` entrypoint 与 `suggests` 元数据，可从模组菜单打开设置；NeoForge 与 Forge 通过 `IConfigScreenFactory` / `ConfigScreenHandler` / `MinecraftForge.registerConfigScreen` 提供模组列表配置入口；所有平台都可通过快捷键或 `/autoi18n config` 打开设置。
 - **启动行为**：启动后后台扫描并以中性提示显示待翻译 key 数量，不发任何网络请求；在配置中开启“启动后自动翻译”或“资源重载后自动翻译”后自行启用自动翻译。
-- **双语界面**：模组自身 UI 全部经 `LocalizedText` → `Component.translatable` 解析，`assets/autoi18n/lang/en_us.json` 与 `zh_cn.json` 各 218 个 key 完整对齐，占位符一致。
+- **双语界面**：模组自身 UI 全部经 `LocalizedText` → `Component.translatable` 解析，`assets/autoi18n/lang/en_us.json` 与 `zh_cn.json` 各 233 个 key 完整对齐，占位符一致。
 
 ### 支持矩阵
 
@@ -77,19 +77,22 @@ Java 版本随 Minecraft 版本：1.20.1 使用 Java 17，1.21.x 使用 Java 21�
 
 1. 根据你的加载器与 Minecraft 版本选择对应的 `autoi18n-<loader>-<mc版本>-0.1.0.jar` 放入实例 `mods/` 目录；Fabric 版本需要安装 Fabric API，可选安装 ModMenu。
 2. 启动游戏后打开设置：在聊天框输入 `/autoi18n config`；或打开 Mod Menu → 选择 AutoI18n → 点击配置按钮；或进入“选项 → 控制 → 按键绑定 → AutoI18n”为“AutoI18n：打开设置”绑定一个按键（默认不占用按键）。
-3. 在 **Providers** 页配置翻译服务：填写 `baseUrl`、`model` 等字段；密钥可直接填写或写成 `env:环境变量名`（例如 `env:OPENAI_API_KEY`）。点击 **Test Connection** 可发送一条简短示例验证配置。
+3. 在 **Providers** 页配置翻译服务：填写 `baseUrl`、`model` 等字段；密钥可直接填写或写成 `env:环境变量名`（例如 `env:OPENAI_API_KEY`）。点击 **Test Connection** 可发送一条简短示例验证配置。不想申请 Key 时：点 **New** 新建配置，把 **服务类型** 依次切到 **Google 翻译（免费网页接口，无需 Key）**、**Bing 翻译（免费接口，无需 Key）** 或 **MyMemory（免费，无需 Key）**，`baseUrl` 留空即可；访问公开接口需要代理时在 `proxy` 填本机 HTTP 代理（如 `http://127.0.0.1:7890`），然后点 **Set Active** 与 **Save & Apply**。
 4. 在 **General** 页选择目标语言（跟随游戏语言或固定 locale），点击 **Save & Apply**。
 5. 在 **Namespaces** 页确认扫描结果，点击单个 namespace 的 **Translate** 或 **Translate All**；后台完成后生成资源包并自动重载，游戏内立即生效。**Stop** 可在当前请求步骤结束后安全取消。
 6. 需要人工润色时：在 **Namespaces** 页选中命名空间，点击 **编辑译文**，在分页列表中直接修改或补全译文（聚焦输入框时底部显示完整原文），点击 **保存并应用** 后立刻生效并保存到 `config/autoi18n/overrides/<locale>/<namespace>.json`；也可以直接编辑该覆盖文件或 `cache` 文件，游戏会在约 1 秒内自动应用修改。
 7. 点击 **Export**：在 `config/autoi18n/exports/` 得到 `<namespace>/<locale>.json` 与 `report.json`，人工复核后用对应模组的语言 JSON 提交上游 PR。
 
-### 翻译服务（15 种，全部已实现）
+### 翻译服务（18 种，含 3 种无需 Key 的免费接口）
 
 接口配置不硬编码任何密钥或默认端点，所有 `baseUrl` 均由用户在配置页或 `config/autoi18n/config.json` 中填写；下表为各服务官方公开接口示例，可替换为代理或自建端点。
 
 | 类型 ID | 说明 | 主要配置字段 | 请求形态 | baseUrl 示例 |
 | --- | --- | --- | --- | --- |
 | `openai_compatible` | OpenAI 兼容 Chat Completions（OpenAI / DeepSeek / OpenRouter / 硅基流动 / vLLM / LM Studio 等） | `baseUrl`、`model`、`apiKey`（可选）、`temperature`、`extraBodyJson` | 单次批量 JSON 映射 | `https://api.openai.com/v1`、`https://api.deepseek.com/v1`、`https://openrouter.ai/api/v1`、`http://localhost:8000/v1` |
+| `google_free` | Google 翻译免费网页接口（无需 Key） | `baseUrl`（留空默认 `https://translate.googleapis.com`）、`proxy`（可选 HTTP 代理） | 短文本按行合并批量请求，失败时逐条回退 | `https://translate.googleapis.com` |
+| `bing_free` | Bing 翻译免费接口（无需 Key，自动获取临时令牌后批量翻译） | `baseUrl`（默认 `https://api-edge.cognitive.microsofttranslator.com`）、`tokenUrl`（默认 `https://edge.microsoft.com/translate/auth`）、`proxy`（可选） | 单次批量数组 | `https://api-edge.cognitive.microsofttranslator.com` |
+| `mymemory` | MyMemory 免费接口（无需 Key，可填邮箱提升每日额度） | `baseUrl`（默认 `https://api.mymemory.translated.net`）、`email`（可选）、`proxy`（可选） | 逐条请求 | `https://api.mymemory.translated.net` |
 | `anthropic` | Anthropic Claude Messages API | `baseUrl`、`model`、`apiKey`、`apiVersion`、`maxTokens`、`temperature` | 单次批量 JSON 映射 | `https://api.anthropic.com/v1/messages` |
 | `gemini` | Google Gemini generateContent | `baseUrl`、`model`、`apiKey`、`temperature` | 单次批量 JSON 映射 | `https://generativelanguage.googleapis.com/v1beta`（自动拼接 `/models/<model>:generateContent`） |
 | `deepl` | DeepL API Free / Pro | `baseUrl`、`apiKey` | 单次批量数组 | `https://api-free.deepl.com/v2/translate` 或 `https://api.deepl.com/v2/translate` |
@@ -169,13 +172,13 @@ config/autoi18n/
 .\gradlew.bat :neoforge-26.4:runClient # 在开发环境中启动对应平台的客户端（fabric-1.20.1 / neoforge-1.21.11 / forge-1.20.1 等同理）
 ```
 
-- 62 个 JUnit 5 测试覆盖：语言扫描（目录与 jar 归档根路径）/合并/覆盖率与差集、占位符与格式校验、缓存命中与源文变化失效、手工缓存编辑识别、覆盖文件优先级与非法覆盖、批量 JSON 解析（含代码块包裹与缺失 key）、重试/退避/回退/取消、非可重试错误快速失败、覆盖机器译文跟踪、15 个 Provider 的请求构造与响应解析/签名（Baidu MD5、Youdao v3、Tencent TC3、Aliyun RPC、Volcengine V4、AWS SigV4）、密钥 `env:` 引用与脱敏、真实 localhost HTTP 传输与超时、生成资源包与导出报告、模组语言文件完整性（218 key 对齐且占位符一致）、语言表注入时对不可变 `Map` 的合并处理、覆盖文件的写入/删除与排序、缓存/覆盖文件变更指纹检测、短窗口下 General 设置分页、人工译文保存与实时应用，跨版本 `ConfigUi` 四标签渲染、标签切换与 Done 关闭流程，以及 `/autoi18n config` 打开设置页时延迟到下一客户端 tick 的处理。
+- 71 个 JUnit 5 测试覆盖：语言扫描（目录与 jar 归档根路径）/合并/覆盖率与差集、占位符与格式校验、缓存命中与源文变化失效、手工缓存编辑识别、覆盖文件优先级与非法覆盖、批量 JSON 解析（含代码块包裹与缺失 key）、重试/退避/回退/取消、非可重试错误快速失败、覆盖机器译文跟踪、18 个 Provider 的请求构造与响应解析/签名（Baidu MD5、Youdao v3、Tencent TC3、Aliyun RPC、Volcengine V4、AWS SigV4；Google 免费接口按行批量与前缀回退、Bing 临时令牌获取与 401 刷新、MyMemory 逐条请求与配额错误、每服务 HTTP 代理）、密钥 `env:` 引用与脱敏、真实 localhost HTTP 传输与超时、生成资源包与导出报告、模组语言文件完整性（233 key 对齐且占位符一致）、语言表注入时对不可变 `Map` 的合并处理、覆盖文件的写入/删除与排序、缓存/覆盖文件变更指纹检测、短窗口下 General 设置分页、人工译文保存与实时应用，跨版本 `ConfigUi` 四标签渲染、标签切换与 Done 关闭流程，以及 `/autoi18n config` 打开设置页时延迟到下一客户端 tick 的处理。
 - 游戏内验证：在 Minecraft 26.4 Fabric 开发客户端中验证了生成的资源包被识别、选中且为 required/TOP；重载后 `ja_jp` 覆盖文本即时生效；使用本地 mock OpenAI 服务完成端到端自动翻译（批量请求、缓存写入、语言文件生成、热重载、游戏内语言查询命中机器译文）；自动打开配置页并依次通过真实鼠标事件（SDL 左键）切换 General / Providers / Namespaces / Report & Logs 四个标签页完成构建与渲染。在 Minecraft 26.4 NeoForge 开发客户端中验证了模组扫描（目录内容根 + 语言命名空间识别）、扫描后自动重载、三参 `ClientLanguage` 注入（`ja_jp` 覆盖文本命中）、配置页自动打开与四标签切换。在 Minecraft 1.20.1 Forge 开发客户端中验证了模组扫描（安全 JAR 内容根 + 语言命名空间识别）、扫描后自动重载、`ClientLanguage` 注入（`ja_jp` 覆盖文本命中），以及在开发环境模组加载提示页上打开配置页并依次切换 General / Providers / Namespaces / Report & Logs 四个标签页。
 
 ### 项目结构
 
 ```
-core/                                         纯 Java 17 核心逻辑（扫描、校验、缓存、引擎、资源包构建、导出、Provider SPI 与 15 个 Provider）
+core/                                         纯 Java 17 核心逻辑（扫描、校验、缓存、引擎、资源包构建、导出、Provider SPI 与 18 个 Provider）
 client-common/                                与 Minecraft 无关的客户端运行时、四页 ConfigUi、自绘控件、语言资源（en_us / zh_cn）
 adapters/mc-common/                           1.20.1–26.4 通用的 ClientLanguage / LanguageManager Mixin 与客户端命令注册
 adapters/mc-legacy-a/                         1.20.1 / 1.21.1 的 Screen、UiCanvas、ClientPlatform 适配
@@ -211,7 +214,7 @@ client-common/src/test/                       ConfigUi 与语言文件对齐测�
 - **Client commands**: `/autoi18n translate [namespace|all]`, `/autoi18n export`, `/autoi18n status`, `/autoi18n reload`, `/autoi18n config`.
 - **ModMenu integration**: all four Fabric builds ship a `modmenu` entrypoint plus `suggests` metadata; NeoForge and Forge expose their mod-list config entry through `IConfigScreenFactory`, `ConfigScreenHandler` and `MinecraftForge.registerConfigScreen`; every platform also opens settings from key bindings or `/autoi18n config`.
 - **Startup behaviour**: a background scan reports how many keys are ready to translate in a neutral notice; network requests start only when you click translate or enable automatic translation after startup / resource reloads in settings.
-- **Bilingual UI**: every mod UI string resolves through `LocalizedText` → `Component.translatable`; `assets/autoi18n/lang/en_us.json` and `zh_cn.json` contain the same 218 keys with matching placeholders.
+- **Bilingual UI**: every mod UI string resolves through `LocalizedText` → `Component.translatable`; `assets/autoi18n/lang/en_us.json` and `zh_cn.json` contain the same 233 keys with matching placeholders.
 
 ### Support matrix
 
@@ -253,19 +256,22 @@ Java follows the Minecraft version: Java 17 for 1.20.1, Java 21 for 1.21.x and J
 
 1. Pick the `autoi18n-<loader>-<mc version>-0.1.0.jar` that matches your loader and Minecraft version and put it into the instance `mods/` folder; Fabric builds need Fabric API, and ModMenu is optional.
 2. Open settings after launch: run `/autoi18n config` in chat, open Mod Menu → AutoI18n → Configure, or bind a key to “AutoI18n: Open Settings” under Options → Controls → Key Binds → AutoI18n (no default key assigned).
-3. On **Providers**, configure your translation service: fill `baseUrl`, `model` and related fields. Secrets may be literal values or `env:VARIABLE_NAME` references (e.g. `env:OPENAI_API_KEY`). **Test Connection** sends one short sample.
+3. On **Providers**, configure your translation service: fill `baseUrl`, `model` and related fields. Secrets may be literal values or `env:VARIABLE_NAME` references (e.g. `env:OPENAI_API_KEY`). **Test Connection** sends one short sample. For a keyless setup, press **New**, switch **Provider type** to **Google Translate (free web endpoint, no key)**, **Bing Translator (free endpoint, no key)** or **MyMemory (free, no key)**, leave `baseUrl` empty and, when the public endpoint needs a proxy, set `proxy` to a local HTTP proxy such as `http://127.0.0.1:7890`; then press **Set Active** and **Save & Apply**.
 4. On **General**, choose whether the target locale follows the game or is fixed, then press **Save & Apply**.
 5. On **Namespaces**, review the scan and press **Translate** for one namespace or **Translate All**. When finished, the generated pack is rebuilt and resources reload automatically. **Stop** cancels safely after the current request step.
 6. To polish translations by hand, select a namespace on **Namespaces**, press **Edit**, modify or fill in translations in the paged list (the full source text is shown in the bottom status bar while a field is focused) and press **Save & Apply**: the change is stored in `config/autoi18n/overrides/<locale>/<namespace>.json` and applied live. Editing that override file or a `cache` file directly also takes effect automatically within about one second.
 7. Press **Export** to produce `config/autoi18n/exports/<namespace>/<locale>.json` and `report.json`, review the drafts and use the language JSON for an upstream pull request.
 
-### Providers (15 implementations)
+### Providers (18 implementations, including 3 keyless free endpoints)
 
 No endpoint or secret is hardcoded; every `baseUrl` is supplied by you in the settings screen or `config/autoi18n/config.json`. The URLs below are public API examples that can be replaced with proxies or self-hosted endpoints.
 
 | Type ID | Service | Key fields | Request shape | Example baseUrl |
 | --- | --- | --- | --- | --- |
 | `openai_compatible` | OpenAI-compatible Chat Completions (OpenAI, DeepSeek, OpenRouter, SiliconFlow, vLLM, LM Studio, ...) | `baseUrl`, `model`, `apiKey` (optional), `temperature`, `extraBodyJson` | One batched JSON mapping per request | `https://api.openai.com/v1`, `https://api.deepseek.com/v1`, `https://openrouter.ai/api/v1`, `http://localhost:8000/v1` |
+| `google_free` | Google Translate free web endpoint (no key) | `baseUrl` (default `https://translate.googleapis.com`), `proxy` (optional HTTP proxy) | Short texts joined per line into one request, per-key fallback | `https://translate.googleapis.com` |
+| `bing_free` | Bing Translator free endpoint (no key, short-lived token fetched automatically) | `baseUrl` (default `https://api-edge.cognitive.microsofttranslator.com`), `tokenUrl` (default `https://edge.microsoft.com/translate/auth`), `proxy` (optional) | One batched JSON array per request | `https://api-edge.cognitive.microsofttranslator.com` |
+| `mymemory` | MyMemory free API (no key, optional email raises the daily quota) | `baseUrl` (default `https://api.mymemory.translated.net`), `email` (optional), `proxy` (optional) | One request per key | `https://api.mymemory.translated.net` |
 | `anthropic` | Anthropic Claude Messages | `baseUrl`, `model`, `apiKey`, `apiVersion`, `maxTokens`, `temperature` | One batched JSON mapping per request | `https://api.anthropic.com/v1/messages` |
 | `gemini` | Google Gemini generateContent | `baseUrl`, `model`, `apiKey`, `temperature` | One batched JSON mapping per request | `https://generativelanguage.googleapis.com/v1beta` (appends `/models/<model>:generateContent`) |
 | `deepl` | DeepL API Free / Pro | `baseUrl`, `apiKey` | One batched array per request | `https://api-free.deepl.com/v2/translate` or `https://api.deepl.com/v2/translate` |
@@ -339,13 +345,13 @@ The project is a single Gradle 9.8.2 multi-module build with the Gradle Wrapper 
 .\gradlew.bat :neoforge-26.4:runClient # launch that platform's development client (same for fabric-1.20.1, neoforge-1.21.11, forge-1.20.1, ...)
 ```
 
-- 62 JUnit 5 tests cover language scanning (directory and jar archive roots)/merging/coverage/diff, placeholder validation, cache hits and source-change invalidation, manual cache-edit detection, override precedence and invalid overrides, batched JSON parsing (fenced output, partial mappings), retry/backoff/fallback/cancel, fail-fast non-retryable errors, overwritten machine translation tracking, request construction/response parsing/signing for all 15 providers (Baidu MD5, Youdao v3, Tencent TC3, Aliyun RPC, Volcengine V4, AWS SigV4), `env:` secret resolution and redaction, real localhost HTTP transport with timeout, generated resource pack and export report, mod language file parity (218 aligned keys with matching placeholders), merging into the immutable language map during injection, sorted override file writing/removal, cache/override change fingerprinting, General settings pagination in a short window, manual translation saving with live application, the cross-version `ConfigUi` four-tab rendering, tab switching and Done close flow, and deferring the settings screen opened by `/autoi18n config` to the next client tick.
+- 71 JUnit 5 tests cover language scanning (directory and jar archive roots)/merging/coverage/diff, placeholder validation, cache hits and source-change invalidation, manual cache-edit detection, override precedence and invalid overrides, batched JSON parsing (fenced output, partial mappings), retry/backoff/fallback/cancel, fail-fast non-retryable errors, overwritten machine translation tracking, request construction/response parsing/signing for all 18 providers (Baidu MD5, Youdao v3, Tencent TC3, Aliyun RPC, Volcengine V4, AWS SigV4; Google free line batching and fallback, Bing token fetch and 401 refresh, MyMemory per-key requests and quota errors, per-provider HTTP proxy), `env:` secret resolution and redaction, real localhost HTTP transport with timeout, generated resource pack and export report, mod language file parity (233 aligned keys with matching placeholders), merging into the immutable language map during injection, sorted override file writing/removal, cache/override change fingerprinting, General settings pagination in a short window, manual translation saving with live application, the cross-version `ConfigUi` four-tab rendering, tab switching and Done close flow, and deferring the settings screen opened by `/autoi18n config` to the next client tick.
 - Verified in a Minecraft 26.4 Fabric development client: the generated pack is discovered, selected and reported as required/TOP; a reload makes an override visible immediately in `ja_jp`; an end-to-end run against a local mock OpenAI-compatible server performed batched translation, wrote caches and language files, hot-reloaded resources and resolved the machine translation in-game; the settings screen opened and cycled through General / Providers / Namespaces / Report & Logs using real mouse events (SDL left button). In a Minecraft 26.4 NeoForge development client the run verified mod scanning across content roots and language namespaces, the reload after scanning, the three-argument `ClientLanguage` injection (resolving an override in `ja_jp`), and the settings screen opening and cycling all four tabs. In a Minecraft 1.20.1 Forge development client the run verified mod scanning across secure jar content roots and language namespaces, the reload after scanning, `ClientLanguage` injection (resolving an override in `ja_jp`), and the settings screen opening over the development-environment mod loading notice and cycling through General / Providers / Namespaces / Report & Logs.
 
 ### Project layout
 
 ```
-core/                                         pure Java 17 core (scanner, validation, cache, engine, pack builder, exporter, provider SPI and 15 providers)
+core/                                         pure Java 17 core (scanner, validation, cache, engine, pack builder, exporter, provider SPI and 18 providers)
 client-common/                                Minecraft-independent client runtime, four-tab ConfigUi, custom widgets, language resources (en_us / zh_cn)
 adapters/mc-common/                           shared 1.20.1–26.4 ClientLanguage / LanguageManager mixins and client command registration
 adapters/mc-legacy-a/                         1.20.1 / 1.21.1 Screen, UiCanvas and ClientPlatform adapter

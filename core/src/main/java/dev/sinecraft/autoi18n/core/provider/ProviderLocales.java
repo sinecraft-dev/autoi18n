@@ -66,6 +66,13 @@ public final class ProviderLocales {
 		};
 	}
 
+	/**
+	 * Locale code used by the keyless web endpoints (Google web translate, MyMemory).
+	 */
+	public static String webTarget(String locale) {
+		return googleTarget(locale);
+	}
+
 	public static String azureTarget(String locale) {
 		return switch (LocaleUtil.normalize(locale)) {
 			case "zh_cn" -> "zh-Hans";

@@ -205,8 +205,8 @@ class ProviderSignedTest {
 	@Test
 	void builtinRegistryExposesAllProvidersAndSupportsRegistration() throws Exception {
 		ProviderRegistry registry = ProviderRegistry.builtin();
-		for (String type : List.of("openai_compatible", "anthropic", "gemini", "deepl", "google_v2",
-			"azure_translator", "aws_translate", "baidu", "youdao", "tencent_tmt", "aliyun_mt",
+		for (String type : List.of("openai_compatible", "google_free", "bing_free", "mymemory", "anthropic", "gemini",
+			"deepl", "google_v2", "azure_translator", "aws_translate", "baidu", "youdao", "tencent_tmt", "aliyun_mt",
 			"volcengine_mt", "libretranslate", "ollama", "custom_http")) {
 			ProviderDescriptor descriptor = registry.descriptor(type);
 			assertNotNull(descriptor, type);

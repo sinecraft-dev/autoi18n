@@ -84,6 +84,24 @@ public final class ProviderRegistry {
 				new FieldSpec("temperature", "autoi18n.field.temperature", false, false, "autoi18n.hint.temperature"),
 				new FieldSpec("extraBodyJson", "autoi18n.field.extra_body", false, false, "autoi18n.hint.extra_body")),
 			OpenAiCompatibleProvider::new));
+		FieldSpec proxyOptional = new FieldSpec("proxy", "autoi18n.field.proxy", false, false, "autoi18n.hint.proxy");
+		registry.register(new ProviderDescriptor("google_free",
+			"autoi18n.provider.type.google_free", "autoi18n.provider.type.google_free.desc",
+			List.of(new FieldSpec("baseUrl", "autoi18n.field.base_url", false, false, "autoi18n.hint.google_free_base_url"),
+				proxyOptional),
+			GoogleFreeProvider::new));
+		registry.register(new ProviderDescriptor("bing_free",
+			"autoi18n.provider.type.bing_free", "autoi18n.provider.type.bing_free.desc",
+			List.of(new FieldSpec("baseUrl", "autoi18n.field.base_url", false, false, "autoi18n.hint.bing_free_base_url"),
+				new FieldSpec("tokenUrl", "autoi18n.field.token_url", false, false, "autoi18n.hint.bing_free_token_url"),
+				proxyOptional),
+			BingFreeProvider::new));
+		registry.register(new ProviderDescriptor("mymemory",
+			"autoi18n.provider.type.mymemory", "autoi18n.provider.type.mymemory.desc",
+			List.of(new FieldSpec("baseUrl", "autoi18n.field.base_url", false, false, "autoi18n.hint.mymemory_base_url"),
+				new FieldSpec("email", "autoi18n.field.email", false, false, "autoi18n.hint.mymemory_email"),
+				proxyOptional),
+			MyMemoryProvider::new));
 		registry.register(new ProviderDescriptor("anthropic",
 			"autoi18n.provider.type.anthropic", "autoi18n.provider.type.anthropic.desc",
 			List.of(baseUrl, model, apiKeyRequired,

@@ -3,6 +3,8 @@ package dev.sinecraft.autoi18n.core.provider;
 import dev.sinecraft.autoi18n.core.CancellationToken;
 import dev.sinecraft.autoi18n.core.TranslationCancelledException;
 
+import java.net.InetSocketAddress;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -17,12 +19,27 @@ import java.util.concurrent.TimeoutException;
 
 public final class JdkHttpTransport implements HttpTransport {
 	private final HttpClient client;
+	private final java.util.Map<String, HttpClient> proxyClients = new java.util.concurrent.ConcurrentHashMap<>();
 
 	public JdkHttpTransport() {
 		this.client = HttpClient.newBuilder()
+			.version(HttpClient.Version.HTTP_1_1)
 			.followRedirects(HttpClient.Redirect.NORMAL)
 			.connectTimeout(Duration.ofSeconds(20))
 			.build();
+	}
+
+	private HttpClient clientFor(URI proxy) {
+		if (proxy == null) {
+			return client;
+		}
+		String key = proxy.getScheme() + "://" + proxy.getHost() + ":" + (proxy.getPort() > 0 ? proxy.getPort() : 80);
+		return proxyClients.computeIfAbsent(key, ignored -> HttpClient.newBuilder()
+			.version(HttpClient.Version.HTTP_1_1)
+			.followRedirects(HttpClient.Redirect.NORMAL)
+			.connectTimeout(Duration.ofSeconds(20))
+			.proxy(ProxySelector.of(new InetSocketAddress(proxy.getHost(), proxy.getPort() > 0 ? proxy.getPort() : 80)))
+			.build());
 	}
 
 	@Override
@@ -41,7 +58,8 @@ public final class JdkHttpTransport implements HttpTransport {
 				? HttpRequest.BodyPublishers.noBody()
 				: HttpRequest.BodyPublishers.ofString(request.body(), StandardCharsets.UTF_8);
 			builder.method(request.method(), publisher);
-			future = client.sendAsync(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+			future = clientFor(request.proxy()).sendAsync(builder.build(),
+				HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
 		} catch (IllegalArgumentException e) {
 			throw ProviderException.config("Invalid HTTP request: " + safeMessage(e));
 		}
