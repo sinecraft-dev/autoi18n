@@ -1,0 +1,44 @@
+# Gradle
+.gradle/
+build/
+out/
+classes/
+
+# IDEs
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+bin/
+.classpath
+.project
+.settings/
+
+# Run directories, logs and local runtime configuration (may contain API keys)
+run/
+logs/
+crash-reports/
+*.log
+config/
+/autoi18n/
+mods/
+saves/
+resourcepacks/
+shaderpacks/
+
+# OS / archives (build outputs and third-party jars must never be committed)
+.DS_Store
+Thumbs.db
+*.zip
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# Secrets / local environment
+.env
+.env.*
+*.pem
+*.p12
+*.jks
+*.key
+secrets.json
