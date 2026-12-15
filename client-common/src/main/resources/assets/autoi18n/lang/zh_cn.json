@@ -20,8 +20,11 @@
   "autoi18n.button.done": "完成",
   "autoi18n.button.prev": "上一页",
   "autoi18n.button.next": "下一页",
+  "autoi18n.page.indicator": "第 %s / %s 页",
+  "autoi18n.button.back": "返回",
   "autoi18n.button.translate": "翻译",
   "autoi18n.button.translate_all": "全部翻译",
+  "autoi18n.button.edit_translations": "编辑译文",
   "autoi18n.button.export": "导出",
   "autoi18n.button.export_all": "全部导出",
   "autoi18n.button.rescan": "重新扫描",
@@ -48,7 +51,7 @@
   "autoi18n.field.max_retries": "最大重试次数",
   "autoi18n.field.request_delay_ms": "请求间隔（毫秒）",
   "autoi18n.field.retry_backoff_ms": "重试退避（毫秒）",
-  "autoi18n.field.low_coverage_percent": "低覆盖率阈值（0-100）",
+  "autoi18n.field.low_coverage_percent": "低覆盖率阈值",
   "autoi18n.field.export_directory": "导出目录",
   "autoi18n.field.profile_name": "配置名称",
   "autoi18n.field.provider_type": "服务类型",
@@ -142,10 +145,10 @@
   "autoi18n.provider.type.custom_http": "自定义 HTTP JSON",
   "autoi18n.provider.type.custom_http.desc": "任意 JSON HTTP 接口。baseUrl、headersJson、bodyTemplate 中可用占位符：{{text}}（请求体中作 JSON 转义，baseUrl 中作 URL 编码）、{{textRaw}}、{{from}}、{{to}}、{{apiKey}}。responsePath 为点路径，如 data.translations[0].text。",
 
-  "autoi18n.namespaces.summary": "命名空间：%s · 目标 %s · en_us key %s · 官方已有译文 %s（%s）· 缺失 %s · 第 %s/%s 页",
+  "autoi18n.namespaces.summary": "命名空间 %s · 目标 %s · en_us %s · 已译 %s（%s）· 待翻译 %s · 第 %s/%s 页",
   "autoi18n.namespaces.warning_no_lang": "警告：有 %s 个模组没有 en_us 语言文件。硬编码字符串仍需源码级抽 key 改造，详见“报告与日志”。",
   "autoi18n.namespaces.empty": "尚未发现模组语言文件。所有模组加载完成后点击“重新扫描”。",
-  "autoi18n.namespace.row_info": "%s · key %s · 已译 %s · 覆盖率 %s · 缺失 %s",
+  "autoi18n.namespace.row_info": "%s · key %s · 已译 %s · 覆盖率 %s · 待翻译 %s",
   "autoi18n.namespace.no_en_us": "%s · 没有 en_us 语言文件（无法自动翻译）",
 
   "autoi18n.report.section_runtime": "运行状态与最近错误",
@@ -173,6 +176,8 @@
   "autoi18n.error.export_directory_empty": "导出目录不能为空。",
   "autoi18n.error.provider_name_empty": "翻译服务配置名称不能为空。",
   "autoi18n.error.duplicate_provider": "配置名称“%s”重复。",
+  "autoi18n.error.override_invalid": "key %s 的译文未通过校验：%s",
+  "autoi18n.error.override_save_failed": "无法写入人工译文文件，请检查配置目录权限。",
 
   "autoi18n.notice.config_saved": "设置已保存；如有需要会重建生成资源包。",
   "autoi18n.notice.reload_started": "设置已保存；正在重建并重载生成资源包。",
@@ -180,7 +185,7 @@
 
   "autoi18n.status.idle": "空闲",
   "autoi18n.status.scanning": "正在扫描已加载模组的语言文件……",
-  "autoi18n.status.scan_done": "扫描完成：%s 个模组中共 %s 个命名空间，%s 缺少 %s 的 key。",
+  "autoi18n.status.scan_done": "扫描完成：%s 个命名空间（%s 个模组），发现 %s 个待翻译的 %s key。",
   "autoi18n.status.translating": "正在使用 %s 翻译 %s（%s/%s）……",
   "autoi18n.status.cancelling": "正在取消……将安全结束当前请求步骤。",
   "autoi18n.status.cancelled_with_stats": "已取消：已翻译 %s 条，失败 %s 条，缓存命中 %s 条。",
@@ -208,7 +213,7 @@
   "autoi18n.command.status_no_lang": "警告：有 %s 个模组没有 en_us 语言文件，可能存在硬编码字符串。",
 
   "autoi18n.toast.scan_done.title": "AutoI18n 扫描完成",
-  "autoi18n.toast.missing_found": "发现 %s 个缺少 %s 译文的 key。输入 /autoi18n config 或通过 Mod Menu 打开设置后手动翻译；未自动发送请求。",
+  "autoi18n.toast.missing_found": "发现 %s 个待翻译的 %s key。输入 /autoi18n config 或通过 Mod Menu 打开设置即可开始翻译。",
   "autoi18n.toast.busy.title": "AutoI18n 正忙",
   "autoi18n.toast.busy.message": "请等待当前操作完成，或先点击“停止”。",
   "autoi18n.toast.nothing_to_translate.title": "AutoI18n",
@@ -224,5 +229,8 @@
   "autoi18n.toast.export_done.message": "新增 %s 条，失败 %s 个 key。输出：%s。提交上游 PR 前请人工复核机器翻译。",
   "autoi18n.toast.operation_failed.title": "AutoI18n 操作失败",
   "autoi18n.toast.operation_failed.message": "%s",
-  "autoi18n.toast.reload_failed.title": "AutoI18n 重载失败"
+  "autoi18n.toast.reload_failed.title": "AutoI18n 重载失败",
+  "autoi18n.editor.header": "编辑 %s · %s · 共 %s 个 key · 第 %s/%s 页",
+  "autoi18n.editor.source_hint": "原文：%s",
+  "autoi18n.notice.editor_saved": "已保存 %s 条修改，已实时生效。"
 }

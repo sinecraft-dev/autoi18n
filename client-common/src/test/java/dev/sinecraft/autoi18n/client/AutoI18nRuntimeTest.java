@@ -4,14 +4,31 @@ import dev.sinecraft.autoi18n.core.ModRoot;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AutoI18nRuntimeTest {
+	@TempDir
+	static Path gameDirectory;
+	private static FakePlatform platform;
+
+	private static FakePlatform runtime() {
+		if (platform == null) {
+			platform = new FakePlatform(gameDirectory);
+			AutoI18nRuntime.initialize(platform);
+		}
+		return platform;
+	}
+
 	private static final class FakePlatform implements ClientPlatform {
 		private final Path gameDirectory;
 		private final AtomicInteger openedConfigScreens = new AtomicInteger();
@@ -78,17 +95,31 @@ class AutoI18nRuntimeTest {
 	}
 
 	@Test
-	void openConfigWaitsForNextClientTick(@TempDir Path gameDirectory) {
-		FakePlatform platform = new FakePlatform(gameDirectory);
-		AutoI18nRuntime.initialize(platform);
+	void openConfigWaitsForNextClientTick() {
+		FakePlatform fake = runtime();
 
 		AutoI18nRuntime.openConfig();
-		assertEquals(0, platform.openedConfigScreens.get());
+		assertEquals(0, fake.openedConfigScreens.get());
 
 		AutoI18nRuntime.onClientTick();
-		assertEquals(1, platform.openedConfigScreens.get());
+		assertEquals(1, fake.openedConfigScreens.get());
 
 		AutoI18nRuntime.onClientTick();
-		assertEquals(1, platform.openedConfigScreens.get());
+		assertEquals(1, fake.openedConfigScreens.get());
+	}
+
+	@Test
+	void savingOverridesPersistsManualTranslationsAndRemovesEmptyFile() throws IOException {
+		runtime();
+		Map<String, String> overrides = Map.of("demo.title", "示例标题");
+		assertTrue(AutoI18nRuntime.saveOverrides("zh_cn", "demo", overrides));
+
+		Path overrideFile = gameDirectory.resolve("config/autoi18n/overrides/zh_cn/demo.json");
+		assertTrue(Files.isRegularFile(overrideFile));
+		assertEquals(overrides, AutoI18nRuntime.editorOverrides("zh_cn", "demo"));
+
+		assertTrue(AutoI18nRuntime.saveOverrides("zh_cn", "demo", Map.of()));
+		assertFalse(Files.exists(overrideFile));
+		assertTrue(AutoI18nRuntime.editorOverrides("zh_cn", "demo").isEmpty());
 	}
 }

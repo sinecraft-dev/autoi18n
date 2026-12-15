@@ -6,6 +6,7 @@ import dev.sinecraft.autoi18n.core.AutoI18nPaths;
 import dev.sinecraft.autoi18n.core.CacheFile;
 import dev.sinecraft.autoi18n.core.CacheStore;
 import dev.sinecraft.autoi18n.core.ConfigStore;
+import dev.sinecraft.autoi18n.core.EffectiveTranslations;
 import dev.sinecraft.autoi18n.core.ExportReport;
 import dev.sinecraft.autoi18n.core.Exporter;
 import dev.sinecraft.autoi18n.core.FailureRecord;
@@ -21,6 +22,7 @@ import dev.sinecraft.autoi18n.core.OverrideStore;
 import dev.sinecraft.autoi18n.core.ProviderProfile;
 import dev.sinecraft.autoi18n.core.RuntimeTranslations;
 import dev.sinecraft.autoi18n.core.TranslationProgress;
+import dev.sinecraft.autoi18n.core.TranslationWatch;
 import dev.sinecraft.autoi18n.core.CancellationToken;
 import dev.sinecraft.autoi18n.core.provider.JdkHttpTransport;
 import dev.sinecraft.autoi18n.core.provider.ProviderContext;
@@ -70,6 +72,7 @@ public final class AutoI18nRuntime {
 	private static final NamespaceTranslationEngine ENGINE = new NamespaceTranslationEngine();
 	private static final long SMOKE_TEST_TICKS = parseLongEnvironment("AUTOI18N_SMOKE_TEST_TICKS", 0L);
 	private static final boolean SMOKE_TEST_SCREEN = "1".equals(System.getenv("AUTOI18N_SMOKE_TEST_SCREEN"));
+	private static final int TRANSLATION_WATCH_INTERVAL_TICKS = 20;
 
 	private static volatile boolean initialized;
 	private static volatile ClientPlatform platform;
@@ -88,6 +91,8 @@ public final class AutoI18nRuntime {
 	private static volatile boolean startupScanStarted;
 	private static volatile boolean startupScanFinished;
 	private static volatile boolean pendingOpenConfig;
+	private static volatile String translationWatchFingerprint = "";
+	private static int translationWatchTicks;
 	private static volatile Set<String> lastInjectedKeys = Collections.emptySet();
 	private static int smokeTicks;
 	private static int smokeTabsVisited;
@@ -155,6 +160,28 @@ public final class AutoI18nRuntime {
 			startScan(snapshot.autoTranslateOnStartup, "startup");
 		}
 		tickSmokeTest();
+		tickTranslationWatch();
+	}
+
+	private static void tickTranslationWatch() {
+		if (BUSY.get() || paths == null) {
+			return;
+		}
+		if (++translationWatchTicks < TRANSLATION_WATCH_INTERVAL_TICKS) {
+			return;
+		}
+		translationWatchTicks = 0;
+		String fingerprint = TranslationWatch.fingerprint(paths);
+		String previous = translationWatchFingerprint;
+		if (previous.isEmpty()) {
+			translationWatchFingerprint = fingerprint;
+			return;
+		}
+		if (!fingerprint.equals(previous)) {
+			translationWatchFingerprint = fingerprint;
+			LOGGER.info("AutoI18n detected external changes in cache/override files; rebuilding the runtime pack");
+			startPackRebuild(true);
+		}
 	}
 
 	private static long parseLongEnvironment(String name, long fallback) {
@@ -496,6 +523,7 @@ public final class AutoI18nRuntime {
 				}
 
 				GeneratedPackBuilder.Result pack = packBuilder.rebuild(inventory, snapshot, locale, providerName);
+				translationWatchFingerprint = TranslationWatch.fingerprint(paths);
 				final int doneTranslated = totalTranslated;
 				final int doneFailed = totalFailed;
 				final int doneCacheHits = totalCacheHits;
@@ -611,6 +639,7 @@ public final class AutoI18nRuntime {
 		return submitOperation(RuntimeStatus.Phase.RELOADING,
 			LocalizedText.of("autoi18n.status.rebuilding_pack"), null, providerName, () -> {
 				GeneratedPackBuilder.Result result = packBuilder.rebuild(inventory, snapshot, locale, providerName);
+				translationWatchFingerprint = TranslationWatch.fingerprint(paths);
 				LOGGER.info("AutoI18n pack rebuild: changed={}, files={}, keys={}", result.changed(),
 					result.namespaceFiles(), result.keyCount());
 				return () -> {
@@ -758,6 +787,91 @@ public final class AutoI18nRuntime {
 		// ChatScreen closes itself right after a client command returns, so opening the screen
 		// synchronously from /autoi18n config would immediately replace it again. Defer to the next tick.
 		pendingOpenConfig = true;
+	}
+
+	/**
+	 * Current effective translations (official target values plus machine cache and overrides) for
+	 * every en_us key of one namespace, used to prefill the manual translation editor.
+	 */
+	public static Map<String, String> editorDisplayValues(String namespace) {
+		Map<String, String> result = new TreeMap<>();
+		if (!initialized || namespace == null) {
+			return result;
+		}
+		NamespaceInventory ns = inventory.namespace(namespace);
+		if (ns == null) {
+			return result;
+		}
+		AutoI18nConfig snapshot = config.copy();
+		String locale = snapshot.effectiveTargetLocale(gameLocale());
+		String providerName = activeProviderName(snapshot);
+		Map<String, String> existing = ns.language(locale);
+		Map<String, String> runtimeEntries = Map.of();
+		CacheStore currentCache = cacheStore;
+		OverrideStore currentOverrides = overrideStore;
+		if (currentCache != null && currentOverrides != null) {
+			try {
+				CacheFile cache = currentCache.load(providerName, locale, namespace);
+				Map<String, String> overrides = currentOverrides.load(locale, namespace);
+				EffectiveTranslations effective = EffectiveTranslations.resolve(namespace, locale, ns.enUs(), existing, cache,
+					overrides, snapshot.protection, snapshot.overwriteExistingMachineTranslations);
+				runtimeEntries = effective.runtimeEntries();
+			} catch (IOException e) {
+				LOGGER.warn("AutoI18n could not resolve translations for editing {} ({})", namespace,
+					e.getClass().getSimpleName());
+			}
+		}
+		for (String key : ns.enUs().keySet()) {
+			String value = runtimeEntries.get(key);
+			if (value == null || value.isBlank()) {
+				value = existing.get(key);
+			}
+			result.put(key, value == null ? "" : value);
+		}
+		return result;
+	}
+
+	public static Map<String, String> editorOverrides(String locale, String namespace) {
+		Map<String, String> result = new TreeMap<>();
+		OverrideStore store = overrideStore;
+		if (!initialized || store == null || locale == null || namespace == null) {
+			return result;
+		}
+		try {
+			result.putAll(store.load(locale, namespace));
+		} catch (IOException e) {
+			LOGGER.warn("AutoI18n could not read overrides for {}/{} ({})", locale, namespace,
+				e.getClass().getSimpleName());
+		}
+		return result;
+	}
+
+	/**
+	 * Stores manual translations in overrides/&lt;locale&gt;/&lt;namespace&gt;.json and immediately rebuilds the
+	 * runtime pack and reloads client resources so the edits apply in game without a restart.
+	 */
+	public static boolean saveOverrides(String locale, String namespace, Map<String, String> overrides) {
+		OverrideStore store = overrideStore;
+		if (!initialized || store == null || locale == null || namespace == null) {
+			return false;
+		}
+		try {
+			store.save(locale, namespace, overrides);
+		} catch (IOException e) {
+			LOGGER.warn("AutoI18n could not save overrides for {}/{} ({})", locale, namespace,
+				e.getClass().getSimpleName());
+			return false;
+		}
+		if (paths != null) {
+			translationWatchFingerprint = TranslationWatch.fingerprint(paths);
+		}
+		REVISION.incrementAndGet();
+		if (BUSY.get()) {
+			PENDING_PACK_REBUILD.set(true);
+		} else {
+			startPackRebuild(true);
+		}
+		return true;
 	}
 
 	public static void applyConfig(AutoI18nConfig updated, boolean packRelevantChanged) {

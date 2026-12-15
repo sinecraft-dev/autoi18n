@@ -20,8 +20,11 @@
   "autoi18n.button.done": "Done",
   "autoi18n.button.prev": "Prev",
   "autoi18n.button.next": "Next",
+  "autoi18n.page.indicator": "Page %s / %s",
+  "autoi18n.button.back": "Back",
   "autoi18n.button.translate": "Translate",
   "autoi18n.button.translate_all": "Translate All",
+  "autoi18n.button.edit_translations": "Edit",
   "autoi18n.button.export": "Export",
   "autoi18n.button.export_all": "Export All",
   "autoi18n.button.rescan": "Rescan",
@@ -48,7 +51,7 @@
   "autoi18n.field.max_retries": "Max retries",
   "autoi18n.field.request_delay_ms": "Request delay (ms)",
   "autoi18n.field.retry_backoff_ms": "Retry backoff (ms)",
-  "autoi18n.field.low_coverage_percent": "Low coverage mark (0-100)",
+  "autoi18n.field.low_coverage_percent": "Low coverage %",
   "autoi18n.field.export_directory": "Export directory",
   "autoi18n.field.profile_name": "Profile name",
   "autoi18n.field.provider_type": "Provider type",
@@ -142,10 +145,10 @@
   "autoi18n.provider.type.custom_http": "Custom HTTP JSON",
   "autoi18n.provider.type.custom_http.desc": "Any JSON HTTP API. Placeholders: {{text}} (JSON-escaped in body, URL-encoded in baseUrl), {{textRaw}}, {{from}}, {{to}}, {{apiKey}} in baseUrl, headersJson and bodyTemplate. responsePath is a dotted path such as data.translations[0].text.",
 
-  "autoi18n.namespaces.summary": "Namespaces: %s · target %s · en_us keys %s · official translations %s (%s) · missing %s · page %s/%s",
+  "autoi18n.namespaces.summary": "Namespaces %s · target %s · en_us %s · translated %s (%s) · to translate %s · page %s/%s",
   "autoi18n.namespaces.warning_no_lang": "Warning: %s mod(s) have no en_us lang file. Hardcoded strings need source-level key extraction; see Report & Logs.",
   "autoi18n.namespaces.empty": "No mod language files were found yet. Click Rescan after all mods are loaded.",
-  "autoi18n.namespace.row_info": "%s · keys %s · translated %s · coverage %s · missing %s",
+  "autoi18n.namespace.row_info": "%s · keys %s · translated %s · coverage %s · to translate %s",
   "autoi18n.namespace.no_en_us": "%s · no en_us lang file (cannot be translated automatically)",
 
   "autoi18n.report.section_runtime": "Runtime status & latest errors",
@@ -173,6 +176,8 @@
   "autoi18n.error.export_directory_empty": "Export directory cannot be empty.",
   "autoi18n.error.provider_name_empty": "Provider profile name cannot be empty.",
   "autoi18n.error.duplicate_provider": "Provider profile name '%s' is used more than once.",
+  "autoi18n.error.override_invalid": "Translation for %s failed validation: %s",
+  "autoi18n.error.override_save_failed": "Could not write the manual translation file; check permissions of the config directory.",
 
   "autoi18n.notice.config_saved": "Settings saved. Generated pack is rebuilt if needed.",
   "autoi18n.notice.reload_started": "Settings saved; rebuilding and reloading the generated pack.",
@@ -180,7 +185,7 @@
 
   "autoi18n.status.idle": "Idle",
   "autoi18n.status.scanning": "Scanning loaded mods for language files…",
-  "autoi18n.status.scan_done": "Scan complete: %s namespace(s) from %s mod(s); %s missing key(s) for %s.",
+  "autoi18n.status.scan_done": "Scan complete: %s namespace(s) from %s mod(s); %s %s key(s) ready to translate.",
   "autoi18n.status.translating": "Translating %s (%s/%s) with %s…",
   "autoi18n.status.cancelling": "Cancelling… finishing the current request step safely.",
   "autoi18n.status.cancelled_with_stats": "Translation cancelled: %s translated, %s failed, %s cache hit(s).",
@@ -208,7 +213,7 @@
   "autoi18n.command.status_no_lang": "Warning: %s mod(s) have no en_us lang file and may contain hardcoded strings.",
 
   "autoi18n.toast.scan_done.title": "AutoI18n scan complete",
-  "autoi18n.toast.missing_found": "%s missing key(s) for %s. Run /autoi18n config or open settings from Mod Menu to review and translate; nothing was sent automatically.",
+  "autoi18n.toast.missing_found": "%s %s key(s) are ready to translate. Run /autoi18n config or open settings from Mod Menu to start.",
   "autoi18n.toast.busy.title": "AutoI18n is busy",
   "autoi18n.toast.busy.message": "Wait for the current operation to finish or press Stop first.",
   "autoi18n.toast.nothing_to_translate.title": "AutoI18n",
@@ -224,5 +229,8 @@
   "autoi18n.toast.export_done.message": "%s added, %s failed key(s). Output: %s. Machine translations need human review before an upstream PR.",
   "autoi18n.toast.operation_failed.title": "AutoI18n operation failed",
   "autoi18n.toast.operation_failed.message": "%s",
-  "autoi18n.toast.reload_failed.title": "AutoI18n reload failed"
+  "autoi18n.toast.reload_failed.title": "AutoI18n reload failed",
+  "autoi18n.editor.header": "Editing %s · %s · %s keys · page %s/%s",
+  "autoi18n.editor.source_hint": "Source: %s",
+  "autoi18n.notice.editor_saved": "Saved %s change(s) and applied them live."
 }

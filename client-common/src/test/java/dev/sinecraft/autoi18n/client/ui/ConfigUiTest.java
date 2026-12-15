@@ -85,6 +85,29 @@ class ConfigUiTest {
 	}
 
 	@Test
+	void generalTabPaginatesWhenWindowIsShort() {
+		FakeCanvas canvas = new FakeCanvas();
+		ConfigUi ui = new ConfigUi(new FakeHost());
+		ui.resize(495, 256);
+		ui.render(canvas, 0, 0);
+		assertTrue(ui.generalPageCountTotal() > 1);
+		assertEquals(0, ui.generalPageNumber());
+
+		int contentWidth = 479;
+		int left = 8;
+		int pagerY = 190;
+		int nextX = left + contentWidth - 86 + 40;
+		assertTrue(ui.mouseClicked(nextX, pagerY + 10, 0));
+		ui.render(canvas, nextX, pagerY + 10);
+		assertEquals(1, ui.generalPageNumber());
+
+		int prevX = left + 40;
+		assertTrue(ui.mouseClicked(prevX, pagerY + 10, 0));
+		ui.render(canvas, prevX, pagerY + 10);
+		assertEquals(0, ui.generalPageNumber());
+	}
+
+	@Test
 	void tabButtonsSwitchTabsOnClick() {
 		FakeCanvas canvas = new FakeCanvas();
 		ConfigUi ui = new ConfigUi(new FakeHost());

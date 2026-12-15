@@ -12,7 +12,9 @@ import dev.sinecraft.autoi18n.core.LanguageInventory;
 import dev.sinecraft.autoi18n.core.LocaleUtil;
 import dev.sinecraft.autoi18n.core.ModSummary;
 import dev.sinecraft.autoi18n.core.NamespaceInventory;
+import dev.sinecraft.autoi18n.core.PlaceholderValidator;
 import dev.sinecraft.autoi18n.core.ProviderProfile;
+import dev.sinecraft.autoi18n.core.ValidationResult;
 import dev.sinecraft.autoi18n.core.provider.ProviderDescriptor;
 import dev.sinecraft.autoi18n.core.provider.ProviderRegistry;
 
@@ -21,6 +23,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Supplier;
 
 /**
@@ -55,6 +58,9 @@ public final class ConfigUi {
 			this.labelKey = labelKey;
 		}
 	}
+
+	/** Modifier bit understood by {@link UiTextField} for clipboard shortcuts. */
+	public static final int MODIFIER_CONTROL = 2;
 
 	static final int COLOR_WHITE = 0xFFFFFFFF;
 	static final int COLOR_GRAY = 0xFFA8B0BC;
@@ -103,6 +109,12 @@ public final class ConfigUi {
 	private UiTextField backoffField;
 	private UiTextField lowCoverageField;
 	private UiTextField exportDirectoryField;
+	private int generalPage;
+	private int generalPageCount = 1;
+	private int generalRowsPerPage = 11;
+	private String generalPageText = "";
+	private int generalPageTextX;
+	private int generalPageTextY;
 
 	private final List<UiButton> profileButtons = new ArrayList<>();
 	private final List<UiButton> providerActionButtons = new ArrayList<>();
@@ -119,8 +131,11 @@ public final class ConfigUi {
 	private ProviderTestResult providerTestResult;
 	private String providerTestProfileName = "";
 	private int providerTestY;
-	private int providerHintY;
-	private int providerHintWidth;
+	private int providerFieldPage;
+	private int providerFieldPageCount = 1;
+	private int providerFieldRowsPerPage = 1;
+	private String providerFieldPageText = "";
+	private int providerFieldPageTextY;
 	private boolean providerUnknownType;
 
 	private final List<UiButton> namespaceButtons = new ArrayList<>();
@@ -135,9 +150,29 @@ public final class ConfigUi {
 	private UiButton namespaceRescanButton;
 	private UiButton namespacePrevButton;
 	private UiButton namespaceNextButton;
+	private UiButton namespaceEditButton;
 	private int namespaceRowsTop;
 	private int namespaceListBottom;
 	private boolean namespaceWarning;
+
+	private boolean namespaceEditorOpen;
+	private String editorNamespace = "";
+	private String editorLocale = "";
+	private int editorPage;
+	private int editorPageCount = 1;
+	private int editorRowsPerPage = 1;
+	private int editorKeyLabelWidth;
+	private final List<String> editorKeys = new ArrayList<>();
+	private final List<EditorBinding> editorBindings = new ArrayList<>();
+	private final List<UiButton> editorButtons = new ArrayList<>();
+	private final List<LabelEntry> editorLabels = new ArrayList<>();
+	private Map<String, String> editorValues = new TreeMap<>();
+	private Map<String, String> editorBaseValues = new TreeMap<>();
+	private Map<String, String> editorOriginalOverrides = new TreeMap<>();
+	private String editorHeaderText = "";
+	private String editorPageText = "";
+	private int editorPageTextX;
+	private int editorPageTextY;
 
 	private final List<UiButton> reportButtons = new ArrayList<>();
 	private final List<StyledLine> reportRaw = new ArrayList<>();
@@ -171,6 +206,9 @@ public final class ConfigUi {
 	private record ProviderFieldBinding(ProviderDescriptor.FieldSpec field, UiTextField box) {
 	}
 
+	private record EditorBinding(String key, UiTextField field) {
+	}
+
 	private record NamespaceRow(NamespaceInventory namespace, String name, int y, int selectWidth, int translateWidth,
 			UiButton selectButton, UiButton translateButton) {
 	}
@@ -186,6 +224,22 @@ public final class ConfigUi {
 
 	public Tab tab() {
 		return tab;
+	}
+
+	int generalPageNumber() {
+		return generalPage;
+	}
+
+	int generalPageCountTotal() {
+		return generalPageCount;
+	}
+
+	public int[] tabCenterForSmoke(int index) {
+		if (index < 0 || index >= tabButtons.size()) {
+			return null;
+		}
+		UiButton button = tabButtons.get(index);
+		return new int[] { button.x + button.width / 2, button.y + button.height / 2 };
 	}
 
 	private String tr(String key, Object... args) {
@@ -275,6 +329,10 @@ public final class ConfigUi {
 		namespaceRescanButton = null;
 		namespacePrevButton = null;
 		namespaceNextButton = null;
+		namespaceEditButton = null;
+		editorBindings.clear();
+		editorButtons.clear();
+		editorLabels.clear();
 		reportPrevButton = null;
 		reportNextButton = null;
 		focusedField = null;
@@ -356,6 +414,9 @@ public final class ConfigUi {
 		}
 		if (!applyCurrentTab(true)) {
 			return;
+		}
+		if (tab == Tab.NAMESPACES && target != Tab.NAMESPACES) {
+			namespaceEditorOpen = false;
 		}
 		tab = target;
 		localError = "";
@@ -451,6 +512,9 @@ public final class ConfigUi {
 			applyProviderEditor();
 			return validateProviderProfiles(reportErrors);
 		}
+		if (tab == Tab.NAMESPACES && namespaceEditorOpen) {
+			return commitEditor(reportErrors) >= 0;
+		}
 		return true;
 	}
 
@@ -470,6 +534,11 @@ public final class ConfigUi {
 	}
 
 	private boolean applyGeneral(boolean reportErrors) {
+		if (reportErrors) {
+			localError = "";
+		}
+		// Only the fields on the current page exist while the General tab is paginated;
+		// fields from earlier pages have already been written into the draft.
 		if (fixedLocaleField != null && draft.targetLocaleMode == AutoI18nConfig.TargetLocaleMode.FIXED) {
 			String locale = LocaleUtil.normalize(fixedLocaleField.getValue());
 			if (!LocaleUtil.isValidLocale(locale)) {
@@ -480,31 +549,52 @@ public final class ConfigUi {
 			}
 			draft.fixedTargetLocale = locale;
 		}
-		if (batchSizeField == null) {
-			return true;
-		}
-		if (!checkRange(reportErrors, GeneralField.BATCH, batchSizeField.getValue(), 1, 100)
-			|| !checkRange(reportErrors, GeneralField.TIMEOUT, timeoutField.getValue(), 5, 300)
-			|| !checkRange(reportErrors, GeneralField.RETRIES, retriesField.getValue(), 0, 10)
-			|| !checkRange(reportErrors, GeneralField.DELAY, delayField.getValue(), 0, 60_000)
-			|| !checkRange(reportErrors, GeneralField.BACKOFF, backoffField.getValue(), 0, 60_000)
-			|| !checkRange(reportErrors, GeneralField.LOW_COVERAGE, lowCoverageField.getValue(), 0, 100)) {
-			return false;
-		}
-		String exportDirectory = exportDirectoryField.getValue().trim();
-		if (exportDirectory.isEmpty()) {
-			if (reportErrors) {
-				localError = tr("autoi18n.error.export_directory_empty");
+		if (batchSizeField != null) {
+			if (!checkRange(reportErrors, GeneralField.BATCH, batchSizeField.getValue(), 1, 100)) {
+				return false;
 			}
-			return false;
+			draft.batchSize = Integer.parseInt(batchSizeField.getValue().trim());
 		}
-		draft.batchSize = Integer.parseInt(batchSizeField.getValue().trim());
-		draft.timeoutSeconds = Integer.parseInt(timeoutField.getValue().trim());
-		draft.maxRetries = Integer.parseInt(retriesField.getValue().trim());
-		draft.requestDelayMs = Long.parseLong(delayField.getValue().trim());
-		draft.retryBackoffMs = Long.parseLong(backoffField.getValue().trim());
-		draft.lowCoverageThreshold = Integer.parseInt(lowCoverageField.getValue().trim()) / 100.0;
-		draft.exportDirectory = exportDirectory;
+		if (timeoutField != null) {
+			if (!checkRange(reportErrors, GeneralField.TIMEOUT, timeoutField.getValue(), 5, 300)) {
+				return false;
+			}
+			draft.timeoutSeconds = Integer.parseInt(timeoutField.getValue().trim());
+		}
+		if (retriesField != null) {
+			if (!checkRange(reportErrors, GeneralField.RETRIES, retriesField.getValue(), 0, 10)) {
+				return false;
+			}
+			draft.maxRetries = Integer.parseInt(retriesField.getValue().trim());
+		}
+		if (delayField != null) {
+			if (!checkRange(reportErrors, GeneralField.DELAY, delayField.getValue(), 0, 60_000)) {
+				return false;
+			}
+			draft.requestDelayMs = Long.parseLong(delayField.getValue().trim());
+		}
+		if (backoffField != null) {
+			if (!checkRange(reportErrors, GeneralField.BACKOFF, backoffField.getValue(), 0, 60_000)) {
+				return false;
+			}
+			draft.retryBackoffMs = Long.parseLong(backoffField.getValue().trim());
+		}
+		if (lowCoverageField != null) {
+			if (!checkRange(reportErrors, GeneralField.LOW_COVERAGE, lowCoverageField.getValue(), 0, 100)) {
+				return false;
+			}
+			draft.lowCoverageThreshold = Integer.parseInt(lowCoverageField.getValue().trim()) / 100.0;
+		}
+		if (exportDirectoryField != null) {
+			String exportDirectory = exportDirectoryField.getValue().trim();
+			if (exportDirectory.isEmpty()) {
+				if (reportErrors) {
+					localError = tr("autoi18n.error.export_directory_empty");
+				}
+				return false;
+			}
+			draft.exportDirectory = exportDirectory;
+		}
 		return true;
 	}
 
@@ -539,81 +629,129 @@ public final class ConfigUi {
 		int rightX = left + columnWidth + columnGap;
 		int labelWidth = Math.max(78, Math.min(150, columnWidth / 3));
 		int valueWidth = columnWidth - labelWidth;
-		int y = contentTop + 2;
 		int step = 22;
-
-		targetModeButton = addButton(generalButtons, left, y, columnWidth, 20,
-			() -> tr("autoi18n.option.target_mode") + ": " + tr(draft.targetLocaleMode == AutoI18nConfig.TargetLocaleMode.FIXED
-				? "autoi18n.option.target_mode.fixed" : "autoi18n.option.target_mode.follow_game"),
-			() -> {
-				draft.targetLocaleMode = draft.targetLocaleMode == AutoI18nConfig.TargetLocaleMode.FIXED
-					? AutoI18nConfig.TargetLocaleMode.FOLLOW_GAME : AutoI18nConfig.TargetLocaleMode.FIXED;
-				if (fixedLocaleField != null) {
+		int totalRows = 11;
+		int available = Math.max(step, contentBottom - contentTop);
+		int rowsPerPage;
+		if (available >= totalRows * step + 2) {
+			rowsPerPage = totalRows;
+		} else {
+			int usable = available - 2 - 24;
+			rowsPerPage = Math.max(1, usable / step);
+		}
+		generalRowsPerPage = rowsPerPage;
+		generalPageCount = Math.max(1, (totalRows + rowsPerPage - 1) / rowsPerPage);
+		generalPage = Math.max(0, Math.min(generalPage, generalPageCount - 1));
+		int pageStart = generalPage * rowsPerPage;
+		int pageEnd = Math.min(totalRows, pageStart + rowsPerPage);
+		int baseY = contentTop + 2;
+		for (int row = pageStart; row < pageEnd; row++) {
+			int y = baseY + (row - pageStart) * step;
+			switch (row) {
+				case 0 -> {
+					targetModeButton = addButton(generalButtons, left, y, columnWidth, 20,
+						() -> tr("autoi18n.option.target_mode") + ": " + tr(draft.targetLocaleMode == AutoI18nConfig.TargetLocaleMode.FIXED
+							? "autoi18n.option.target_mode.fixed" : "autoi18n.option.target_mode.follow_game"),
+						() -> {
+							draft.targetLocaleMode = draft.targetLocaleMode == AutoI18nConfig.TargetLocaleMode.FIXED
+								? AutoI18nConfig.TargetLocaleMode.FOLLOW_GAME : AutoI18nConfig.TargetLocaleMode.FIXED;
+							if (fixedLocaleField != null) {
+								fixedLocaleField.setEditable(draft.targetLocaleMode == AutoI18nConfig.TargetLocaleMode.FIXED);
+							}
+						},
+						() -> tr("autoi18n.general.effective_target", draft.effectiveTargetLocale(AutoI18nRuntime.gameLocaleForDisplay()),
+							AutoI18nRuntime.gameLocaleForDisplay()));
+					addLabel(generalLabels, tr("autoi18n.field.fixed_locale"), rightX, y + 6, COLOR_GRAY);
+					fixedLocaleField = new UiTextField(rightX + labelWidth, y, valueWidth, 20, 64, false, "zh_cn / ja_jp / en_us");
+					fixedLocaleField.setValue(draft.fixedTargetLocale);
 					fixedLocaleField.setEditable(draft.targetLocaleMode == AutoI18nConfig.TargetLocaleMode.FIXED);
+					generalFields.add(fixedLocaleField);
+				}
+				case 1 -> {
+					addToggle(left, y, columnWidth, "autoi18n.option.auto_startup", () -> draft.autoTranslateOnStartup,
+						v -> draft.autoTranslateOnStartup = v);
+					addToggle(rightX, y, columnWidth, "autoi18n.option.auto_reload", () -> draft.autoTranslateAfterReload,
+						v -> draft.autoTranslateAfterReload = v);
+				}
+				case 2 -> {
+					addToggle(left, y, columnWidth, "autoi18n.option.overwrite_existing",
+						() -> draft.overwriteExistingMachineTranslations, v -> draft.overwriteExistingMachineTranslations = v);
+					addToggle(rightX, y, columnWidth, "autoi18n.option.export_missing_only", () -> draft.exportMissingOnly,
+						v -> draft.exportMissingOnly = v);
+				}
+				case 3 -> {
+					addLabel(generalLabels, tr("autoi18n.field.batch_size"), left, y + 6, COLOR_GRAY);
+					batchSizeField = addNumericField(generalFields, left + labelWidth, y, valueWidth, draft.batchSize);
+					addLabel(generalLabels, tr("autoi18n.field.timeout_seconds"), rightX, y + 6, COLOR_GRAY);
+					timeoutField = addNumericField(generalFields, rightX + labelWidth, y, valueWidth, draft.timeoutSeconds);
+				}
+				case 4 -> {
+					addLabel(generalLabels, tr("autoi18n.field.max_retries"), left, y + 6, COLOR_GRAY);
+					retriesField = addNumericField(generalFields, left + labelWidth, y, valueWidth, draft.maxRetries);
+					addLabel(generalLabels, tr("autoi18n.field.request_delay_ms"), rightX, y + 6, COLOR_GRAY);
+					delayField = addNumericField(generalFields, rightX + labelWidth, y, valueWidth, draft.requestDelayMs);
+				}
+				case 5 -> {
+					addLabel(generalLabels, tr("autoi18n.field.retry_backoff_ms"), left, y + 6, COLOR_GRAY);
+					backoffField = addNumericField(generalFields, left + labelWidth, y, valueWidth, draft.retryBackoffMs);
+					addLabel(generalLabels, tr("autoi18n.field.low_coverage_percent"), rightX, y + 6, COLOR_GRAY);
+					lowCoverageField = addNumericField(generalFields, rightX + labelWidth, y, valueWidth,
+						Math.round(draft.lowCoverageThreshold * 100.0));
+				}
+				case 6 -> {
+					addLabel(generalLabels, tr("autoi18n.field.export_directory"), left, y + 6, COLOR_GRAY);
+					exportDirectoryField = new UiTextField(left + labelWidth, y, valueWidth, 20, 512, false, "config/autoi18n/exports");
+					exportDirectoryField.setValue(draft.exportDirectory);
+					generalFields.add(exportDirectoryField);
+					addToggle(rightX, y, columnWidth, "autoi18n.option.overrides_export", () -> draft.useOverridesOnExport,
+						v -> draft.useOverridesOnExport = v);
+				}
+				case 7 -> addLabel(generalLabels, tr("autoi18n.section.protection"), left, y + 6, COLOR_GOLD);
+				case 8 -> {
+					addToggle(left, y, columnWidth, "autoi18n.protection.printf", () -> draft.protection.checkPrintf,
+						v -> draft.protection.checkPrintf = v);
+					addToggle(rightX, y, columnWidth, "autoi18n.protection.newlines", () -> draft.protection.checkNewlines,
+						v -> draft.protection.checkNewlines = v);
+				}
+				case 9 -> {
+					addToggle(left, y, columnWidth, "autoi18n.protection.formatting_codes", () -> draft.protection.checkFormattingCodes,
+						v -> draft.protection.checkFormattingCodes = v);
+					addToggle(rightX, y, columnWidth, "autoi18n.protection.brace_placeholders", () -> draft.protection.checkBracePlaceholders,
+						v -> draft.protection.checkBracePlaceholders = v);
+				}
+				case 10 -> {
+					addToggle(left, y, columnWidth, "autoi18n.protection.dollar_placeholders", () -> draft.protection.checkDollarPlaceholders,
+						v -> draft.protection.checkDollarPlaceholders = v);
+					addToggle(rightX, y, columnWidth, "autoi18n.protection.percent_placeholders", () -> draft.protection.checkPercentPlaceholders,
+						v -> draft.protection.checkPercentPlaceholders = v);
+				}
+				default -> {
+				}
+			}
+		}
+		if (generalPageCount > 1) {
+			int pagerY = contentBottom - 20;
+			int pagerWidth = 86;
+			UiButton prev = addButton(generalButtons, left, pagerY, pagerWidth, 20, () -> tr("autoi18n.button.prev"), () -> {
+				if (applyGeneral(true) && generalPage > 0) {
+					generalPage--;
+					rebuild();
 				}
 			});
-		addLabel(generalLabels, tr("autoi18n.field.fixed_locale"), rightX, y + 6, COLOR_GRAY);
-		fixedLocaleField = new UiTextField(rightX + labelWidth, y, valueWidth, 20, 64, false, "zh_cn / ja_jp / en_us");
-		fixedLocaleField.setValue(draft.fixedTargetLocale);
-		fixedLocaleField.setEditable(draft.targetLocaleMode == AutoI18nConfig.TargetLocaleMode.FIXED);
-		generalFields.add(fixedLocaleField);
-
-		y += step;
-		addToggle(left, y, columnWidth, "autoi18n.option.auto_startup", () -> draft.autoTranslateOnStartup,
-			v -> draft.autoTranslateOnStartup = v);
-		addToggle(rightX, y, columnWidth, "autoi18n.option.auto_reload", () -> draft.autoTranslateAfterReload,
-			v -> draft.autoTranslateAfterReload = v);
-
-		y += step;
-		addToggle(left, y, columnWidth, "autoi18n.option.overwrite_existing",
-			() -> draft.overwriteExistingMachineTranslations, v -> draft.overwriteExistingMachineTranslations = v);
-		addToggle(rightX, y, columnWidth, "autoi18n.option.export_missing_only", () -> draft.exportMissingOnly,
-			v -> draft.exportMissingOnly = v);
-
-		y += step;
-		addLabel(generalLabels, tr("autoi18n.field.batch_size"), left, y + 6, COLOR_GRAY);
-		batchSizeField = addNumericField(generalFields, left + labelWidth, y, valueWidth, draft.batchSize);
-		addLabel(generalLabels, tr("autoi18n.field.timeout_seconds"), rightX, y + 6, COLOR_GRAY);
-		timeoutField = addNumericField(generalFields, rightX + labelWidth, y, valueWidth, draft.timeoutSeconds);
-
-		y += step;
-		addLabel(generalLabels, tr("autoi18n.field.max_retries"), left, y + 6, COLOR_GRAY);
-		retriesField = addNumericField(generalFields, left + labelWidth, y, valueWidth, draft.maxRetries);
-		addLabel(generalLabels, tr("autoi18n.field.request_delay_ms"), rightX, y + 6, COLOR_GRAY);
-		delayField = addNumericField(generalFields, rightX + labelWidth, y, valueWidth, draft.requestDelayMs);
-
-		y += step;
-		addLabel(generalLabels, tr("autoi18n.field.retry_backoff_ms"), left, y + 6, COLOR_GRAY);
-		backoffField = addNumericField(generalFields, left + labelWidth, y, valueWidth, draft.retryBackoffMs);
-		addLabel(generalLabels, tr("autoi18n.field.low_coverage_percent"), rightX, y + 6, COLOR_GRAY);
-		lowCoverageField = addNumericField(generalFields, rightX + labelWidth, y, valueWidth,
-			Math.round(draft.lowCoverageThreshold * 100.0));
-
-		y += step;
-		addLabel(generalLabels, tr("autoi18n.field.export_directory"), left, y + 6, COLOR_GRAY);
-		exportDirectoryField = new UiTextField(left + labelWidth, y, valueWidth, 20, 512, false, "config/autoi18n/exports");
-		exportDirectoryField.setValue(draft.exportDirectory);
-		generalFields.add(exportDirectoryField);
-		addToggle(rightX, y, columnWidth, "autoi18n.option.overrides_export", () -> draft.useOverridesOnExport,
-			v -> draft.useOverridesOnExport = v);
-
-		y += step + 4;
-		addLabel(generalLabels, tr("autoi18n.section.protection"), left, y, COLOR_GOLD);
-		y += 13;
-		addToggle(left, y, columnWidth, "autoi18n.protection.printf", () -> draft.protection.checkPrintf,
-			v -> draft.protection.checkPrintf = v);
-		addToggle(rightX, y, columnWidth, "autoi18n.protection.newlines", () -> draft.protection.checkNewlines,
-			v -> draft.protection.checkNewlines = v);
-		y += step;
-		addToggle(left, y, columnWidth, "autoi18n.protection.formatting_codes", () -> draft.protection.checkFormattingCodes,
-			v -> draft.protection.checkFormattingCodes = v);
-		addToggle(rightX, y, columnWidth, "autoi18n.protection.brace_placeholders", () -> draft.protection.checkBracePlaceholders,
-			v -> draft.protection.checkBracePlaceholders = v);
-		y += step;
-		addToggle(left, y, columnWidth, "autoi18n.protection.dollar_placeholders", () -> draft.protection.checkDollarPlaceholders,
-			v -> draft.protection.checkDollarPlaceholders = v);
-		addToggle(rightX, y, columnWidth, "autoi18n.protection.percent_placeholders", () -> draft.protection.checkPercentPlaceholders,
-			v -> draft.protection.checkPercentPlaceholders = v);
+			prev.active = generalPage > 0;
+			UiButton next = addButton(generalButtons, left + contentWidth - pagerWidth, pagerY, pagerWidth, 20,
+				() -> tr("autoi18n.button.next"), () -> {
+					if (applyGeneral(true) && generalPage + 1 < generalPageCount) {
+						generalPage++;
+						rebuild();
+					}
+				});
+			next.active = generalPage + 1 < generalPageCount;
+			generalPageText = tr("autoi18n.page.indicator", generalPage + 1, generalPageCount);
+			generalPageTextY = pagerY + 6;
+		} else {
+			generalPageText = "";
+		}
 	}
 
 	private UiTextField addNumericField(List<UiTextField> list, int x, int y, int w, long value) {
@@ -640,9 +778,10 @@ public final class ConfigUi {
 		for (UiTextField field : generalFields) {
 			field.render(canvas);
 		}
-		String effective = tr("autoi18n.general.effective_target",
-			draft.effectiveTargetLocale(AutoI18nRuntime.gameLocaleForDisplay()), AutoI18nRuntime.gameLocaleForDisplay());
-		canvas.text(UiRender.truncate(canvas, effective, contentWidth), left, contentBottom - 10, COLOR_GRAY, false);
+		if (!generalPageText.isEmpty()) {
+			int textWidth = canvas.textWidth(generalPageText);
+			canvas.text(generalPageText, left + (contentWidth - textWidth) / 2, generalPageTextY, COLOR_DIM, false);
+		}
 	}
 
 	// ------------------------------------------------------------- providers
@@ -731,6 +870,7 @@ public final class ConfigUi {
 						providerTestResult = null;
 						localError = "";
 						providerIndex = targetIndex;
+						providerFieldPage = 0;
 						rebuild();
 					}
 				});
@@ -773,32 +913,77 @@ public final class ConfigUi {
 				return current == null ? "" : tr(current.descriptionKey());
 			});
 		y += 24;
+		providerTestY = bottom - 20;
+		providerFieldPageText = "";
 
 		if (descriptor == null) {
 			providerUnknownType = true;
 			addLabel(providerLabels, tr("autoi18n.providers.unknown_type"), rightX, y + 6, COLOR_RED);
 			return;
 		}
-		for (ProviderDescriptor.FieldSpec field : descriptor.fields()) {
-			addLabel(providerLabels, tr(field.labelKey()) + (field.required() ? " *" : ""), rightX, y + 6,
+		List<ProviderDescriptor.FieldSpec> fields = descriptor.fields();
+		int fieldsTop = y;
+		int usableHeight = Math.max(22, providerTestY - 4 - fieldsTop);
+		int rows = Math.max(1, usableHeight / 22);
+		int pageCount = Math.max(1, (fields.size() + rows - 1) / rows);
+		if (pageCount > 1) {
+			int reduced = Math.max(1, (usableHeight - 12) / 22);
+			if (reduced != rows) {
+				rows = reduced;
+				pageCount = Math.max(1, (fields.size() + rows - 1) / rows);
+			}
+		}
+		providerFieldRowsPerPage = rows;
+		providerFieldPageCount = pageCount;
+		providerFieldPage = Math.max(0, Math.min(providerFieldPage, pageCount - 1));
+		int startField = providerFieldPage * rows;
+		int endField = Math.min(fields.size(), startField + rows);
+		for (int index = startField; index < endField; index++) {
+			ProviderDescriptor.FieldSpec field = fields.get(index);
+			int rowY = fieldsTop + (index - startField) * 22;
+			addLabel(providerLabels, tr(field.labelKey()) + (field.required() ? " *" : ""), rightX, rowY + 6,
 				field.required() ? COLOR_WHITE : COLOR_GRAY);
 			int maxLength = switch (field.key()) {
 				case "baseUrl" -> 512;
 				case "headersJson", "bodyTemplate", "extraBodyJson" -> 2048;
 				default -> 512;
 			};
-			UiTextField box = new UiTextField(fieldX, y, fieldWidth, 20, maxLength, field.secret(), tr(field.hintKey()));
+			UiTextField box = new UiTextField(fieldX, rowY, fieldWidth, 20, maxLength, field.secret(), tr(field.hintKey()));
 			box.setValue(profile.setting(field.key()));
 			providerFieldsUi.add(box);
 			providerFieldBindings.add(new ProviderFieldBinding(field, box));
-			y += 22;
 		}
-		providerTestY = Math.min(y + 8, bottom - 62);
-		providerTestButton = addButton(providerActionButtons, rightX, providerTestY, Math.min(170, rightWidth), 20,
-			() -> tr("autoi18n.button.test_connection"), this::testProviderConnection,
-			() -> tr("autoi18n.provider.editor_hint"));
-		providerHintY = providerTestY + 24;
-		providerHintWidth = rightWidth;
+		if (pageCount > 1) {
+			int navWidth = 58;
+			int testWidth = Math.max(90, rightWidth - (navWidth + 4) * 2);
+			providerTestButton = addButton(providerActionButtons, rightX, providerTestY, testWidth, 20,
+				() -> tr("autoi18n.button.test_connection"), this::testProviderConnection,
+				() -> tr("autoi18n.provider.editor_hint"));
+			UiButton prev = addButton(providerActionButtons, rightX + testWidth + 4, providerTestY, navWidth, 20,
+				() -> tr("autoi18n.button.prev"), () -> {
+					applyProviderEditor();
+					if (providerFieldPage > 0) {
+						providerFieldPage--;
+						rebuild();
+					}
+				});
+			prev.active = providerFieldPage > 0;
+			UiButton next = addButton(providerActionButtons, rightX + testWidth + 4 + navWidth + 4, providerTestY,
+				rightWidth - testWidth - 8 - navWidth, 20, () -> tr("autoi18n.button.next"), () -> {
+					applyProviderEditor();
+					if (providerFieldPage + 1 < providerFieldPageCount) {
+						providerFieldPage++;
+						rebuild();
+					}
+				});
+			next.active = providerFieldPage + 1 < pageCount;
+			providerFieldPageText = tr("autoi18n.page.indicator", providerFieldPage + 1, pageCount);
+			providerFieldPageTextY = providerTestY - 13;
+		} else {
+			providerTestButton = addButton(providerActionButtons, rightX, providerTestY, Math.min(170, rightWidth), 20,
+				() -> tr("autoi18n.button.test_connection"), this::testProviderConnection,
+				() -> tr("autoi18n.provider.editor_hint"));
+		}
 	}
 
 	private void renderProviders(UiCanvas canvas) {
@@ -823,31 +1008,11 @@ public final class ConfigUi {
 		if (providerIndex < 0 || providerIndex >= draft.providers.size() || providerUnknownType) {
 			return;
 		}
-		int rightX = left + listWidth + 10;
-		int rightWidth = contentWidth - listWidth - 10;
-		int buttonWidth = Math.min(170, rightWidth);
-		String hint = tr("autoi18n.provider.editor_hint");
-		if (rightWidth - buttonWidth - 8 >= 120) {
-			int lineY = providerTestY + 1;
-			for (String line : UiRender.wrap(canvas, hint, rightWidth - buttonWidth - 8)) {
-				canvas.text(line, rightX + buttonWidth + 8, lineY, COLOR_DIM, false);
-				lineY += canvas.lineHeight();
-			}
-		} else {
-			int lineY = providerTestY + 24;
-			for (String line : UiRender.wrap(canvas, hint, rightWidth)) {
-				canvas.text(line, rightX, lineY, COLOR_DIM, false);
-				lineY += canvas.lineHeight();
-			}
-		}
-		if (providerTestResult != null) {
-			String result = tr(providerTestResult.success() ? "autoi18n.provider.test_success" : "autoi18n.provider.test_failed",
-				providerTestProfileName, providerTestResult.message());
-			int lineY = providerTestY + 24;
-			for (String line : UiRender.wrap(canvas, result, providerHintWidth)) {
-				canvas.text(line, rightX, lineY, providerTestResult.success() ? COLOR_GREEN : COLOR_RED, false);
-				lineY += canvas.lineHeight();
-			}
+		if (!providerFieldPageText.isEmpty()) {
+			int rightX = left + listWidth + 10;
+			int rightWidth = contentWidth - listWidth - 10;
+			int textWidth = canvas.textWidth(providerFieldPageText);
+			canvas.text(providerFieldPageText, rightX + rightWidth - textWidth, providerFieldPageTextY, COLOR_DIM, false);
 		}
 	}
 
@@ -874,6 +1039,7 @@ public final class ConfigUi {
 		}
 		draft.providers.add(profile);
 		providerIndex = draft.providers.size() - 1;
+		providerFieldPage = 0;
 		providerTestResult = null;
 		localError = "";
 		rebuild();
@@ -890,6 +1056,7 @@ public final class ConfigUi {
 			draft.activeProvider = draft.providers.isEmpty() ? "" : draft.providers.get(0).name;
 		}
 		providerIndex = Math.min(providerIndex, draft.providers.size() - 1);
+		providerFieldPage = 0;
 		providerTestResult = null;
 		localError = "";
 		rebuild();
@@ -924,6 +1091,7 @@ public final class ConfigUi {
 			}
 		}
 		profile.type = descriptors.get((current + 1) % descriptors.size()).typeId();
+		providerFieldPage = 0;
 		providerTestResult = null;
 		localError = "";
 		rebuild();
@@ -949,6 +1117,11 @@ public final class ConfigUi {
 
 	private void buildNamespaces() {
 		shownInventory = AutoI18nRuntime.inventory();
+		if (namespaceEditorOpen && shownInventory.namespace(editorNamespace) != null) {
+			buildNamespaceEditor();
+			return;
+		}
+		namespaceEditorOpen = false;
 		namespaceWarning = !shownInventory.modsWithoutEnUsLang().isEmpty();
 		namespaceRowsTop = contentTop + (namespaceWarning ? 27 : 15);
 		namespaceListBottom = contentBottom - 24;
@@ -974,12 +1147,14 @@ public final class ConfigUi {
 			namespaceRows.add(new NamespaceRow(namespace, name, rowY, selectWidth, translateWidth, select, translate));
 		}
 		int buttonGap = 4;
-		int usable = contentWidth - buttonGap * 4;
-		int weights = 135 + 100 + 100 + 75 + 75;
-		int translateAllWidth = usable * 135 / weights;
-		int exportWidth = usable * 100 / weights;
-		int rescanWidth = usable * 100 / weights;
-		int pagerWidth = usable * 75 / weights;
+		int usable = contentWidth - buttonGap * 5;
+		int weights = 105 + 68 + 88 + 92 + 52 + 54;
+		int translateAllWidth = usable * 105 / weights;
+		int exportWidth = usable * 68 / weights;
+		int rescanWidth = usable * 88 / weights;
+		int editWidth = usable * 92 / weights;
+		int prevWidth = usable * 52 / weights;
+		int nextWidth = usable * 54 / weights;
 		int x = left;
 		int y = contentBottom - 20;
 		namespaceTranslateAllButton = addButton(namespaceButtons, x, y, translateAllWidth, 20,
@@ -991,25 +1166,213 @@ public final class ConfigUi {
 		namespaceRescanButton = addButton(namespaceButtons, x, y, rescanWidth, 20, () -> tr("autoi18n.button.rescan"),
 			() -> AutoI18nRuntime.startScan(false, "manual"));
 		x += rescanWidth + buttonGap;
-		namespacePrevButton = addButton(namespaceButtons, x, y, pagerWidth, 20, () -> tr("autoi18n.button.prev"), () -> {
+		namespaceEditButton = addButton(namespaceButtons, x, y, editWidth, 20, () -> tr("autoi18n.button.edit_translations"),
+			this::openNamespaceEditor);
+		namespaceEditButton.active = selectedNamespace != null;
+		x += editWidth + buttonGap;
+		namespacePrevButton = addButton(namespaceButtons, x, y, prevWidth, 20, () -> tr("autoi18n.button.prev"), () -> {
 			if (namespacePage > 0) {
 				namespacePage--;
 				rebuild();
 			}
 		});
-		x += pagerWidth + buttonGap;
-		namespaceNextButton = addButton(namespaceButtons, x, y,
-			usable - translateAllWidth - exportWidth - rescanWidth - pagerWidth, 20, () -> tr("autoi18n.button.next"), () -> {
-				if (namespacePage + 1 < namespacePageCount) {
-					namespacePage++;
-					rebuild();
-				}
-			});
+		x += prevWidth + buttonGap;
+		namespaceNextButton = addButton(namespaceButtons, x, y, nextWidth, 20, () -> tr("autoi18n.button.next"), () -> {
+			if (namespacePage + 1 < namespacePageCount) {
+				namespacePage++;
+				rebuild();
+			}
+		});
 		namespacePrevButton.active = namespacePage > 0;
 		namespaceNextButton.active = namespacePage + 1 < namespacePageCount;
 	}
 
+	private void openNamespaceEditor() {
+		if (selectedNamespace == null) {
+			return;
+		}
+		NamespaceInventory namespace = shownInventory.namespace(selectedNamespace);
+		if (namespace == null) {
+			return;
+		}
+		editorNamespace = selectedNamespace;
+		editorLocale = AutoI18nRuntime.effectiveTargetLocale();
+		editorValues = new TreeMap<>(AutoI18nRuntime.editorDisplayValues(editorNamespace));
+		for (String key : namespace.enUs().keySet()) {
+			editorValues.putIfAbsent(key, "");
+		}
+		editorKeys.clear();
+		editorKeys.addAll(editorValues.keySet());
+		editorBaseValues = new TreeMap<>(editorValues);
+		editorOriginalOverrides = new TreeMap<>(AutoI18nRuntime.editorOverrides(editorLocale, editorNamespace));
+		editorPage = 0;
+		namespaceEditorOpen = true;
+		localError = "";
+		rebuild();
+	}
+
+	private void buildNamespaceEditor() {
+		int headerHeight = 15;
+		int rowsTop = contentTop + headerHeight;
+		int buttonsY = contentBottom - 20;
+		int rowsPerPage = Math.max(1, (buttonsY - 4 - rowsTop) / 22);
+		editorRowsPerPage = rowsPerPage;
+		editorPageCount = Math.max(1, (editorKeys.size() + rowsPerPage - 1) / rowsPerPage);
+		editorPage = Math.max(0, Math.min(editorPage, editorPageCount - 1));
+		editorHeaderText = tr("autoi18n.editor.header", editorNamespace, editorLocale, editorKeys.size(),
+			editorPage + 1, editorPageCount);
+		editorKeyLabelWidth = Math.min(200, Math.max(140, contentWidth * 2 / 5));
+		NamespaceInventory namespace = shownInventory.namespace(editorNamespace);
+		int start = editorPage * rowsPerPage;
+		int end = Math.min(editorKeys.size(), start + rowsPerPage);
+		for (int index = start; index < end; index++) {
+			String key = editorKeys.get(index);
+			int y = rowsTop + (index - start) * 22;
+			addLabel(editorLabels, key, left, y + 6, editorOriginalOverrides.containsKey(key) ? COLOR_CYAN : COLOR_WHITE);
+			String source = namespace == null ? "" : namespace.enUs().getOrDefault(key, "");
+			UiTextField field = new UiTextField(left + editorKeyLabelWidth + 4, y,
+				contentWidth - editorKeyLabelWidth - 4, 20, 2048, false, source);
+			field.setValue(editorValues.getOrDefault(key, ""));
+			editorBindings.add(new EditorBinding(key, field));
+		}
+		int gap = 4;
+		int usable = contentWidth - gap * 3;
+		int weights = 80 + 70 + 70 + 150;
+		int backWidth = usable * 80 / weights;
+		int prevWidth = usable * 70 / weights;
+		int nextWidth = usable * 70 / weights;
+		int x = left;
+		int y = buttonsY;
+		addButton(editorButtons, x, y, backWidth, 20, () -> tr("autoi18n.button.back"), this::closeNamespaceEditor);
+		x += backWidth + gap;
+		UiButton prev = addButton(editorButtons, x, y, prevWidth, 20, () -> tr("autoi18n.button.prev"), () -> {
+			applyEditorPage();
+			if (editorPage > 0) {
+				editorPage--;
+				rebuild();
+			}
+		});
+		prev.active = editorPage > 0;
+		x += prevWidth + gap;
+		UiButton next = addButton(editorButtons, x, y, nextWidth, 20, () -> tr("autoi18n.button.next"), () -> {
+			applyEditorPage();
+			if (editorPage + 1 < editorPageCount) {
+				editorPage++;
+				rebuild();
+			}
+		});
+		next.active = editorPage + 1 < editorPageCount;
+		x += nextWidth + gap;
+		addButton(editorButtons, x, y, usable - backWidth - prevWidth - nextWidth, 20, () -> tr("autoi18n.button.apply"),
+			this::saveNamespaceEditor);
+		editorPageText = tr("autoi18n.page.indicator", editorPage + 1, editorPageCount);
+		editorPageTextY = buttonsY - 13;
+	}
+
+	private void applyEditorPage() {
+		for (EditorBinding binding : editorBindings) {
+			String value = binding.field.getValue();
+			editorValues.put(binding.key, value == null ? "" : value.trim());
+		}
+	}
+
+	private void saveNamespaceEditor() {
+		applyEditorPage();
+		int result = commitEditor(true);
+		if (result < 0) {
+			rebuild();
+			return;
+		}
+		if (result > 0) {
+			setNotice(tr("autoi18n.notice.editor_saved", result));
+		}
+		rebuild();
+	}
+
+	private void closeNamespaceEditor() {
+		applyEditorPage();
+		int result = commitEditor(true);
+		if (result < 0) {
+			rebuild();
+			return;
+		}
+		namespaceEditorOpen = false;
+		if (result > 0) {
+			setNotice(tr("autoi18n.notice.editor_saved", result));
+		}
+		rebuild();
+	}
+
+	private int commitEditor(boolean reportErrors) {
+		applyEditorPage();
+		NamespaceInventory namespace = shownInventory.namespace(editorNamespace);
+		if (namespace == null) {
+			return 0;
+		}
+		Map<String, String> updated = new TreeMap<>(editorOriginalOverrides);
+		int modified = 0;
+		String firstError = "";
+		int errorCount = 0;
+		for (String key : editorKeys) {
+			String before = editorBaseValues.getOrDefault(key, "");
+			String after = editorValues.getOrDefault(key, "");
+			before = before == null ? "" : before.trim();
+			after = after == null ? "" : after.trim();
+			if (after.equals(before)) {
+				continue;
+			}
+			if (after.isEmpty()) {
+				if (updated.remove(key) != null) {
+					modified++;
+				}
+				continue;
+			}
+			ValidationResult validation = PlaceholderValidator.validate(namespace.enUs().getOrDefault(key, ""), after,
+				draft.protection);
+			if (!validation.valid()) {
+				errorCount++;
+				if (firstError.isEmpty()) {
+					firstError = tr("autoi18n.error.override_invalid", key, validation.summary());
+				}
+				continue;
+			}
+			String previous = updated.put(key, after);
+			if (!after.equals(previous)) {
+				modified++;
+			}
+		}
+		if (errorCount > 0) {
+			if (reportErrors) {
+				localError = errorCount > 1 ? firstError + " (+" + (errorCount - 1) + ")" : firstError;
+			}
+			return -1;
+		}
+		boolean changed = modified > 0 || !updated.equals(editorOriginalOverrides);
+		if (changed) {
+			if (!AutoI18nRuntime.saveOverrides(editorLocale, editorNamespace, updated)) {
+				if (reportErrors) {
+					localError = tr("autoi18n.error.override_save_failed");
+				}
+				return -1;
+			}
+			editorOriginalOverrides = new TreeMap<>(updated);
+			Map<String, String> newBase = new TreeMap<>();
+			for (String key : editorKeys) {
+				newBase.put(key, editorValues.getOrDefault(key, "").trim());
+			}
+			editorBaseValues = newBase;
+			for (String key : editorKeys) {
+				editorValues.put(key, newBase.getOrDefault(key, ""));
+			}
+		}
+		return modified;
+	}
+
 	private void renderNamespaces(UiCanvas canvas) {
+		if (namespaceEditorOpen) {
+			renderNamespaceEditor(canvas);
+			return;
+		}
 		LanguageInventory inventory = shownInventory;
 		String target = AutoI18nRuntime.effectiveTargetLocale();
 		CoverageStats overall = inventory.overallStats(target);
@@ -1051,6 +1414,23 @@ public final class ConfigUi {
 			int infoWidth = Math.max(20, contentWidth - row.selectWidth - row.translateWidth - 20);
 			canvas.text(UiRender.truncate(canvas, info, infoWidth), infoX, row.y + 6,
 				namespace.hasEnUs() ? (selected ? COLOR_WHITE : COLOR_GRAY) : COLOR_YELLOW, false);
+		}
+	}
+
+	private void renderNamespaceEditor(UiCanvas canvas) {
+		canvas.text(UiRender.truncate(canvas, editorHeaderText, contentWidth), left, contentTop, COLOR_CYAN, false);
+		for (LabelEntry label : editorLabels) {
+			canvas.text(UiRender.truncate(canvas, label.text, editorKeyLabelWidth), label.x, label.y, label.color, false);
+		}
+		for (EditorBinding binding : editorBindings) {
+			binding.field.render(canvas);
+		}
+		if (!editorPageText.isEmpty()) {
+			int textWidth = canvas.textWidth(editorPageText);
+			canvas.text(editorPageText, left + contentWidth - textWidth, editorPageTextY, COLOR_DIM, false);
+		}
+		for (UiButton button : editorButtons) {
+			button.render(canvas, mouseX, mouseY);
 		}
 	}
 
@@ -1264,6 +1644,19 @@ public final class ConfigUi {
 		return false;
 	}
 
+	private boolean clickEditorFields() {
+		if (!namespaceEditorOpen) {
+			return false;
+		}
+		for (EditorBinding binding : editorBindings) {
+			if (binding.field.mouseClicked(mouseX, mouseY, 0)) {
+				focusedField = binding.field;
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public boolean mouseClicked(double mx, double my, int button) {
 		mouseX = (int) mx;
 		mouseY = (int) my;
@@ -1279,6 +1672,7 @@ public final class ConfigUi {
 		switch (tab) {
 			case GENERAL -> fieldHit = clickFields(generalFields);
 			case PROVIDERS -> fieldHit = clickFields(providerFieldsUi);
+			case NAMESPACES -> fieldHit = clickEditorFields();
 			default -> {
 			}
 		}
@@ -1291,7 +1685,7 @@ public final class ConfigUi {
 		return switch (tab) {
 			case GENERAL -> clickButtons(generalButtons);
 			case PROVIDERS -> clickButtons(profileButtons) || clickButtons(providerActionButtons);
-			case NAMESPACES -> clickButtons(namespaceButtons);
+			case NAMESPACES -> namespaceEditorOpen ? clickButtons(editorButtons) : clickButtons(namespaceButtons);
 			case REPORT -> clickButtons(reportButtons);
 		};
 	}
@@ -1393,13 +1787,46 @@ public final class ConfigUi {
 		} else if (noticeTicks > 0) {
 			line = notice;
 			color = COLOR_GREEN;
+		} else if (tab == Tab.PROVIDERS && providerTestResult != null) {
+			line = tr(providerTestResult.success() ? "autoi18n.provider.test_success" : "autoi18n.provider.test_failed",
+				providerTestProfileName, providerTestResult.message());
+			color = providerTestResult.success() ? COLOR_GREEN : COLOR_RED;
 		} else {
-			RuntimeStatus status = AutoI18nRuntime.status();
-			String message = tr(status.message);
-			line = status.lastError.isBlank() ? message : message + " · " + status.lastError;
-			color = status.lastError.isBlank() ? COLOR_CYAN : COLOR_RED;
+			String contextHint = focusedContextHint();
+			if (contextHint != null) {
+				line = contextHint;
+				color = COLOR_GRAY;
+			} else {
+				RuntimeStatus status = AutoI18nRuntime.status();
+				String message = tr(status.message);
+				line = status.lastError.isBlank() ? message : message + " · " + status.lastError;
+				color = status.lastError.isBlank() ? COLOR_CYAN : COLOR_RED;
+			}
 		}
 		canvas.text(UiRender.truncate(canvas, line, contentWidth), left, y, color, false);
+	}
+
+	private String focusedContextHint() {
+		if (focusedField == null) {
+			return null;
+		}
+		if (tab == Tab.NAMESPACES && namespaceEditorOpen) {
+			for (EditorBinding binding : editorBindings) {
+				if (binding.field == focusedField) {
+					NamespaceInventory namespace = shownInventory.namespace(editorNamespace);
+					String source = namespace == null ? "" : namespace.enUs().getOrDefault(binding.key, "");
+					return tr("autoi18n.editor.source_hint", source);
+				}
+			}
+		}
+		if (tab == Tab.PROVIDERS) {
+			for (ProviderFieldBinding binding : providerFieldBindings) {
+				if (binding.box == focusedField) {
+					return tr(binding.field.hintKey());
+				}
+			}
+		}
+		return null;
 	}
 
 	private void renderHoverTooltip(UiCanvas canvas) {
@@ -1438,7 +1865,13 @@ public final class ConfigUi {
 				all.addAll(profileButtons);
 				all.addAll(providerActionButtons);
 			}
-			case NAMESPACES -> all.addAll(namespaceButtons);
+			case NAMESPACES -> {
+				if (namespaceEditorOpen) {
+					all.addAll(editorButtons);
+				} else {
+					all.addAll(namespaceButtons);
+				}
+			}
 			case REPORT -> all.addAll(reportButtons);
 		}
 		return all;
