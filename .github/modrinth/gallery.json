@@ -1,0 +1,37 @@
+[
+  {
+    "file": "01-general.png",
+    "title": "General settings",
+    "description": "Target locale, automatic translation options, batch size, timeouts, retry policy, export directory and placeholder protection rules.",
+    "featured": true,
+    "ordering": 1
+  },
+  {
+    "file": "02-providers.png",
+    "title": "Translation providers",
+    "description": "Configure 18 providers with base URL, model, masked API key, region and per-provider HTTP proxy, then test the connection.",
+    "featured": false,
+    "ordering": 2
+  },
+  {
+    "file": "03-namespaces.png",
+    "title": "Namespaces and one-click translation",
+    "description": "Every loaded namespace with key count, translated count, coverage and pending keys. Translate one namespace or all, edit translations, or export.",
+    "featured": false,
+    "ordering": 3
+  },
+  {
+    "file": "04-report.png",
+    "title": "Report and logs",
+    "description": "Runtime status, latest errors, export report summary, low coverage namespaces and mods whose text lives in Java code.",
+    "featured": false,
+    "ordering": 4
+  },
+  {
+    "file": "05-workflow.png",
+    "title": "How AutoI18n works",
+    "description": "Discover, translate in batches, validate placeholders, apply live with hot reload, and export PR-ready language files.",
+    "featured": false,
+    "ordering": 5
+  }
+]

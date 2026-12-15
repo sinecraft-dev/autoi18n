@@ -1,0 +1,428 @@
+name: Build and Publish to Modrinth
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Base mod version used in Modrinth version numbers (e.g. 0.1.0)"
+        required: true
+        default: "0.1.0"
+      version_type:
+        description: "Modrinth release channel"
+        type: choice
+        options:
+          - release
+          - beta
+          - alpha
+        default: release
+      changelog:
+        description: "Optional changelog (leave empty to use the default 0.1.0 notes)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-modrinth
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build all platform jars
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Record JDK 17
+        shell: bash
+        run: echo "JDK17=$JAVA_HOME" >> "$GITHUB_ENV"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Record JDK 21
+        shell: bash
+        run: echo "JDK21=$JAVA_HOME" >> "$GITHUB_ENV"
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Configure Gradle toolchains
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.gradle"
+          {
+            echo "org.gradle.java.installations.paths=$JDK17,$JDK21,$JAVA_HOME"
+            echo "org.gradle.java.installations.auto-download=false"
+          } >> "$HOME/.gradle/gradle.properties"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build and test all platforms
+        shell: bash
+        env:
+          JAVA_TOOL_OPTIONS: "-Xmx5g -Dfile.encoding=UTF-8"
+        run: |
+          set -euo pipefail
+          bash ./gradlew build --no-daemon --stacktrace --console=plain
+
+      - name: Collect platform jars
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          collect() {
+            local ID="$1" SRC="$2"
+            test -f "$SRC" || { echo "::error::Expected jar not found: $SRC"; exit 1; }
+            cp "$SRC" "artifacts/$ID.jar"
+            ls -l "artifacts/$ID.jar"
+          }
+          collect 26.4-fabric "platforms/fabric-26.4/build/libs/autoi18n-fabric-26.4-0.1.0.jar"
+          collect 1.21.11-fabric "platforms/fabric-1.21.11/build/libs/autoi18n-fabric-1.21.11-0.1.0.jar"
+          collect 1.21.1-fabric "platforms/fabric-1.21.1/build/libs/autoi18n-fabric-1.21.1-0.1.0.jar"
+          collect 1.20.1-fabric "platforms/fabric-1.20.1/build/libs/autoi18n-fabric-1.20.1-0.1.0.jar"
+          collect 26.4-neoforge "platforms/neoforge-26.4/build/libs/autoi18n-neoforge-26.4-0.1.0.jar"
+          collect 1.21.11-neoforge "platforms/neoforge-1.21.11/build/libs/autoi18n-neoforge-1.21.11-0.1.0.jar"
+          collect 1.21.1-neoforge "platforms/neoforge-1.21.1/build/libs/autoi18n-neoforge-1.21.1-0.1.0.jar"
+          collect 26.4-forge "platforms/forge-26.4/build/libs/autoi18n-forge-26.4-0.1.0.jar"
+          collect 1.20.1-forge "platforms/forge-1.20.1/build/libs/autoi18n-forge-1.20.1-0.1.0.jar"
+          echo "Total jars: $(ls artifacts/*.jar | wc -l)"
+          sha256sum artifacts/*.jar
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: autoi18n-platform-jars
+          path: artifacts/*.jar
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    name: Publish to Modrinth
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: autoi18n-platform-jars
+          path: artifacts
+
+      - name: List built artifacts
+        shell: bash
+        run: ls -l artifacts
+
+      - name: Check Modrinth token
+        shell: bash
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "MODRINTH_TOKEN configured: ${{ secrets.MODRINTH_TOKEN != '' }}"
+          if [ -z "${MODRINTH_TOKEN:-}" ]; then
+            echo "::error::Repository secret MODRINTH_TOKEN is empty or not available to this workflow."
+            exit 1
+          fi
+
+      - name: Ensure Modrinth project
+        id: project
+        shell: bash
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          MODRINTH_PROJECT_ID_FROM_VAR: ${{ vars.MODRINTH_PROJECT_ID }}
+          MODRINTH_PROJECT_SLUG: autoi18n
+        run: |
+          set -euo pipefail
+          UA="sinecraft-dev/autoi18n/0.1.0 (https://github.com/sinecraft-dev/autoi18n)"
+          if [ -z "${MODRINTH_TOKEN:-}" ]; then
+            echo "::error::Repository secret MODRINTH_TOKEN is not configured."
+            exit 1
+          fi
+          PROJECT_ID="${MODRINTH_PROJECT_ID_FROM_VAR:-}"
+          if [ -n "$PROJECT_ID" ]; then
+            echo "Using Modrinth project id from repository variable: $PROJECT_ID"
+          else
+            HTTP=$(curl -sS -o project.json -w '%{http_code}' -H "User-Agent: $UA" -H "Authorization: Bearer $MODRINTH_TOKEN" "https://api.modrinth.com/v2/project/$MODRINTH_PROJECT_SLUG")
+            if [ "$HTTP" = "200" ]; then
+              PROJECT_ID=$(jq -r '.id' project.json)
+              echo "Found existing Modrinth project '$MODRINTH_PROJECT_SLUG': $PROJECT_ID"
+            elif [ "$HTTP" = "404" ]; then
+              echo "No project with slug '$MODRINTH_PROJECT_SLUG' exists yet, creating it..."
+              DESCRIPTION="Client-side runtime i18n for Minecraft mods: finds missing lang keys, translates them in batches through your provider, applies translations live, and exports PR-ready language files."
+              jq -n --rawfile body .github/modrinth-description.md --arg description "$DESCRIPTION" '{
+                slug: "autoi18n",
+                title: "AutoI18n",
+                description: $description,
+                body: $body,
+                categories: ["utility", "management"],
+                additional_categories: [],
+                client_side: "required",
+                server_side: "unsupported",
+                license_id: "MIT",
+                license_url: null,
+                source_url: "https://github.com/sinecraft-dev/autoi18n",
+                issues_url: "https://github.com/sinecraft-dev/autoi18n/issues",
+                wiki_url: null,
+                discord_url: null,
+                donation_urls: [],
+                initial_versions: [],
+                requested_status: "approved",
+                is_draft: true,
+                project_type: "mod"
+              }' > create-project.json
+              HTTP=$(curl -sS -o project.json -w '%{http_code}' -X POST "https://api.modrinth.com/v2/project" \
+                -H "Authorization: Bearer $MODRINTH_TOKEN" \
+                -H "User-Agent: $UA" \
+                -F "data=<create-project.json;type=application/json")
+              if [ "$HTTP" != "200" ] && [ "$HTTP" != "201" ]; then
+                echo "::error::Modrinth project creation failed (HTTP $HTTP)"
+                cat project.json || true
+                echo "The MODRINTH_TOKEN personal access token needs the PROJECT_CREATE and VERSION_CREATE scopes."
+                exit 1
+              fi
+              PROJECT_ID=$(jq -r '.id // empty' project.json)
+              test -n "$PROJECT_ID"
+              echo "Created Modrinth project: $PROJECT_ID (status: $(jq -r '.status // "unknown"' project.json))"
+            else
+              echo "::error::Unexpected response while looking up Modrinth project '$MODRINTH_PROJECT_SLUG' (HTTP $HTTP)"
+              cat project.json || true
+              exit 1
+            fi
+          fi
+          echo "project_id=$PROJECT_ID" >> "$GITHUB_OUTPUT"
+          echo "Project page: https://modrinth.com/mod/$MODRINTH_PROJECT_SLUG"
+
+      - name: Upload platform builds as Modrinth versions
+        shell: bash
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          PROJECT_ID: ${{ steps.project.outputs.project_id }}
+          BASE_VERSION: ${{ inputs.version }}
+          VERSION_TYPE: ${{ inputs.version_type }}
+          CHANGELOG_INPUT: ${{ inputs.changelog }}
+        run: |
+          set -euo pipefail
+          UA="sinecraft-dev/autoi18n/0.1.0 (https://github.com/sinecraft-dev/autoi18n)"
+          if [ -z "$CHANGELOG_INPUT" ]; then
+            CHANGELOG_INPUT="Initial release with runtime translation, live hot reload, in-game translation editing, 18 providers including 3 keyless free services, and PR-ready language export."
+          fi
+          HTTP=$(curl -sS -o existing-versions.json -w '%{http_code}' -H "User-Agent: $UA" -H "Authorization: Bearer $MODRINTH_TOKEN" "https://api.modrinth.com/v2/project/$PROJECT_ID/version")
+          if [ "$HTTP" != "200" ]; then
+            echo "::error::Could not list existing Modrinth versions for project $PROJECT_ID (HTTP $HTTP)"
+            cat existing-versions.json || true
+            exit 1
+          fi
+          jq -e 'type == "array"' existing-versions.json > /dev/null
+          while IFS='|' read -r ID LOADERS GAME_VERSIONS; do
+            [ -z "$ID" ] && continue
+            JAR="artifacts/$ID.jar"
+            test -f "$JAR"
+            LOADER="${ID##*-}"
+            MC="${ID%-*}"
+            case "$LOADER" in
+              fabric) LOADER_LABEL="Fabric" ;;
+              neoforge) LOADER_LABEL="NeoForge" ;;
+              forge) LOADER_LABEL="Forge" ;;
+              *) LOADER_LABEL="$LOADER" ;;
+            esac
+            VERSION_NUMBER="$BASE_VERSION-$ID"
+            NAME="AutoI18n $BASE_VERSION ($LOADER_LABEL $MC)"
+            EXISTING=$(jq --arg v "$VERSION_NUMBER" '[.[] | select(.version_number == $v)] | length' existing-versions.json)
+            if [ "$EXISTING" != "0" ]; then
+              echo "::notice::Modrinth version $VERSION_NUMBER already exists, skipping."
+              continue
+            fi
+            CHANGELOG="$CHANGELOG_INPUT"$'\n\n'"Built by GitHub Actions from commit ${GITHUB_SHA:0:7}."
+            FILE_NAME="autoi18n-$LOADER-$MC-$BASE_VERSION.jar"
+            jq -n \
+              --arg name "$NAME" \
+              --arg version_number "$VERSION_NUMBER" \
+              --arg changelog "$CHANGELOG" \
+              --arg version_type "$VERSION_TYPE" \
+              --arg project_id "$PROJECT_ID" \
+              --argjson loaders "$LOADERS" \
+              --argjson game_versions "$GAME_VERSIONS" \
+              '{name:$name, version_number:$version_number, changelog:$changelog, dependencies:[], game_versions:$game_versions, environment:"client_only", version_type:$version_type, loaders:$loaders, featured:false, project_id:$project_id, file_parts:["file"], primary_file:"file"}' > version-data.json
+            echo "Uploading $JAR as $VERSION_NUMBER ($LOADERS, $GAME_VERSIONS)..."
+            HTTP=$(curl -sS -o upload-response.json -w '%{http_code}' -X POST "https://api.modrinth.com/v2/version" \
+              -H "Authorization: Bearer $MODRINTH_TOKEN" \
+              -H "User-Agent: $UA" \
+              -F "data=<version-data.json;type=application/json" \
+              -F "file=@$JAR;filename=$FILE_NAME;type=application/java-archive")
+            if [ "$HTTP" != "200" ] && [ "$HTTP" != "201" ]; then
+              echo "::error::Failed to upload $VERSION_NUMBER (HTTP $HTTP)"
+              cat upload-response.json || true
+              exit 1
+            fi
+            jq '{id, version_number, loaders, game_versions, version_type, files: [.files[].filename]}' upload-response.json
+            jq --argjson added "$(cat upload-response.json)" '. + [$added]' existing-versions.json > existing-versions.next.json
+            mv existing-versions.next.json existing-versions.json
+          done <<'EOF'
+          26.4-fabric|["fabric"]|["26.4"]
+          1.21.11-fabric|["fabric"]|["1.21.11"]
+          1.21.1-fabric|["fabric"]|["1.21.1"]
+          1.20.1-fabric|["fabric"]|["1.20.1"]
+          26.4-neoforge|["neoforge"]|["26.4"]
+          1.21.11-neoforge|["neoforge"]|["1.21.11"]
+          1.21.1-neoforge|["neoforge"]|["1.21.1"]
+          26.4-forge|["forge"]|["26.4"]
+          1.20.1-forge|["forge"]|["1.20.1"]
+          EOF
+
+      - name: Normalize Minecraft environment metadata
+        shell: bash
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          PROJECT_ID: ${{ steps.project.outputs.project_id }}
+        run: |
+          set -euo pipefail
+          UA="sinecraft-dev/autoi18n/0.1.0 (https://github.com/sinecraft-dev/autoi18n)"
+          HTTP=$(curl -sS -o project-versions.json -w '%{http_code}' -H "Authorization: Bearer $MODRINTH_TOKEN" -H "User-Agent: $UA" "https://api.modrinth.com/v2/project/$PROJECT_ID/version")
+          if [ "$HTTP" != "200" ]; then
+            echo "::error::Could not list Modrinth versions for project $PROJECT_ID (HTTP $HTTP)"
+            cat project-versions.json || true
+            exit 1
+          fi
+          VERSION_IDS=$(jq -r '.[].id' project-versions.json)
+          COUNT=0
+          for VERSION_ID in $VERSION_IDS; do
+            echo "Setting environment=client_only on version $VERSION_ID"
+            HTTP=$(curl -sS -o version-edit-response.json -w '%{http_code}' -X PATCH "https://api.modrinth.com/v3/version/$VERSION_ID" \
+              -H "Authorization: Bearer $MODRINTH_TOKEN" \
+              -H "User-Agent: $UA" \
+              -H "Content-Type: application/json" \
+              --data '{"minecraft_mod":{"environment":"client_only"}}')
+            if [ "$HTTP" != "204" ] && [ "$HTTP" != "200" ]; then
+              echo "::error::Failed to update environment metadata for version $VERSION_ID (HTTP $HTTP)"
+              cat version-edit-response.json || true
+              echo "The MODRINTH_TOKEN personal access token needs the VERSION_WRITE scope."
+              exit 1
+            fi
+            COUNT=$((COUNT + 1))
+          done
+          echo "Updated Minecraft environment metadata for $COUNT versions."
+
+      - name: Upload project icon
+        shell: bash
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          PROJECT_ID: ${{ steps.project.outputs.project_id }}
+        run: |
+          set -euo pipefail
+          UA="sinecraft-dev/autoi18n/0.1.0 (https://github.com/sinecraft-dev/autoi18n)"
+          ICON=".github/modrinth/icon.png"
+          if [ ! -f "$ICON" ]; then
+            echo "::notice::No Modrinth icon asset at $ICON in this revision, skipping icon upload."
+            exit 0
+          fi
+          HTTP=$(curl -sS -o icon-response.json -w '%{http_code}' -X PATCH "https://api.modrinth.com/v2/project/$PROJECT_ID/icon?ext=png" \
+            -H "Authorization: Bearer $MODRINTH_TOKEN" \
+            -H "User-Agent: $UA" \
+            -H "Content-Type: image/png" \
+            --data-binary "@$ICON")
+          if [ "$HTTP" != "204" ] && [ "$HTTP" != "200" ]; then
+            echo "::error::Modrinth project icon upload failed (HTTP $HTTP)"
+            cat icon-response.json || true
+            exit 1
+          fi
+          echo "Uploaded Modrinth project icon."
+
+      - name: Upload gallery images
+        shell: bash
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          PROJECT_ID: ${{ steps.project.outputs.project_id }}
+        run: |
+          set -euo pipefail
+          UA="sinecraft-dev/autoi18n/0.1.0 (https://github.com/sinecraft-dev/autoi18n)"
+          HTTP=$(curl -sS -o gallery-state.json -w '%{http_code}' -H "Authorization: Bearer $MODRINTH_TOKEN" -H "User-Agent: $UA" "https://api.modrinth.com/v2/project/$PROJECT_ID")
+          if [ "$HTTP" != "200" ]; then
+            echo "::error::Could not read Modrinth project $PROJECT_ID (HTTP $HTTP)"
+            cat gallery-state.json || true
+            exit 1
+          fi
+          COUNT=$(jq 'length' .github/modrinth/gallery.json)
+          for ((INDEX = 0; INDEX < COUNT; INDEX++)); do
+            FILE=$(jq -r ".[$INDEX].file" .github/modrinth/gallery.json)
+            TITLE=$(jq -r ".[$INDEX].title" .github/modrinth/gallery.json)
+            DESC=$(jq -r ".[$INDEX].description" .github/modrinth/gallery.json)
+            FEATURED=$(jq -r ".[$INDEX].featured" .github/modrinth/gallery.json)
+            ORDER=$(jq -r ".[$INDEX].ordering" .github/modrinth/gallery.json)
+            IMAGE=".github/modrinth/gallery/$FILE"
+            if [ ! -f "$IMAGE" ]; then
+              echo "::error::Gallery image missing: $IMAGE"
+              exit 1
+            fi
+            EXISTS=$(jq --arg t "$TITLE" '[.gallery[]? | select(.title == $t)] | length' gallery-state.json)
+            if [ "$EXISTS" != "0" ]; then
+              echo "Gallery image '$TITLE' already exists, skipping."
+              continue
+            fi
+            ENC_TITLE=$(jq -rn --arg v "$TITLE" '$v|@uri')
+            ENC_DESC=$(jq -rn --arg v "$DESC" '$v|@uri')
+            echo "Uploading gallery image '$TITLE' from $IMAGE..."
+            HTTP=$(curl -sS -o gallery-response.json -w '%{http_code}' -X POST "https://api.modrinth.com/v2/project/$PROJECT_ID/gallery?ext=png&featured=$FEATURED&ordering=$ORDER&title=$ENC_TITLE&description=$ENC_DESC" \
+              -H "Authorization: Bearer $MODRINTH_TOKEN" \
+              -H "User-Agent: $UA" \
+              -H "Content-Type: image/png" \
+              --data-binary "@$IMAGE")
+            if [ "$HTTP" != "204" ] && [ "$HTTP" != "200" ]; then
+              echo "::error::Failed to upload gallery image '$TITLE' (HTTP $HTTP)"
+              cat gallery-response.json || true
+              exit 1
+            fi
+            jq --arg t "$TITLE" --arg file "$FILE" '.gallery = ((.gallery // []) + [{"title": $t, "file": $file}])' gallery-state.json > gallery-state.next.json
+            mv gallery-state.next.json gallery-state.json
+          done
+          echo "Modrinth gallery is up to date."
+
+      - name: Submit draft project for review
+        shell: bash
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          PROJECT_ID: ${{ steps.project.outputs.project_id }}
+        run: |
+          set -euo pipefail
+          UA="sinecraft-dev/autoi18n/0.1.0 (https://github.com/sinecraft-dev/autoi18n)"
+          HTTP=$(curl -sS -o project-state.json -w '%{http_code}' -H "Authorization: Bearer $MODRINTH_TOKEN" -H "User-Agent: $UA" "https://api.modrinth.com/v2/project/$PROJECT_ID")
+          if [ "$HTTP" != "200" ]; then
+            echo "::error::Could not read Modrinth project $PROJECT_ID (HTTP $HTTP)"
+            cat project-state.json || true
+            exit 1
+          fi
+          STATUS=$(jq -r '.status // "unknown"' project-state.json)
+          VISIBILITY=$(jq -r '.visibility // "unknown"' project-state.json)
+          ICON_URL=$(jq -r '.icon_url // "none"' project-state.json)
+          GALLERY_COUNT=$(jq '.gallery | length' project-state.json)
+          echo "Modrinth project $PROJECT_ID status=$STATUS visibility=$VISIBILITY gallery=$GALLERY_COUNT icon_url=$ICON_URL"
+          if [ "$STATUS" != "draft" ]; then
+            echo "Project is not a draft, no review submission needed."
+            exit 0
+          fi
+          HTTP=$(curl -sS -o review-response.json -w '%{http_code}' -X PATCH "https://api.modrinth.com/v2/project/$PROJECT_ID" \
+            -H "Authorization: Bearer $MODRINTH_TOKEN" \
+            -H "User-Agent: $UA" \
+            -H "Content-Type: application/json" \
+            --data '{"status":"processing"}')
+          if [ "$HTTP" != "204" ] && [ "$HTTP" != "200" ]; then
+            echo "::error::Modrinth project review submission failed (HTTP $HTTP)"
+            cat review-response.json || true
+            exit 1
+          fi
+          echo "Submitted Modrinth project $PROJECT_ID for review."
