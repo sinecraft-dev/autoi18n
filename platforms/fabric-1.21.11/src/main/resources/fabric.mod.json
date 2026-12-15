@@ -1,0 +1,40 @@
+{
+	"schemaVersion": 1,
+	"id": "autoi18n",
+	"version": "${version}",
+	"name": "AutoI18n",
+	"description": "Client-side runtime i18n for Minecraft mods: discovers missing lang keys, translates them through user-configured providers, injects translations live, and exports PR-ready language files.",
+	"authors": [
+		"sinecraft-dev"
+	],
+	"contact": {
+		"homepage": "https://github.com/sinecraft-dev/autoi18n",
+		"sources": "https://github.com/sinecraft-dev/autoi18n",
+		"issues": "https://github.com/sinecraft-dev/autoi18n/issues"
+	},
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"dev.sinecraft.autoi18n.fabric.AutoI18nFabric"
+		],
+		"modmenu": [
+			"dev.sinecraft.autoi18n.fabric.ModMenuIntegration"
+		]
+	},
+	"mixins": [
+		{
+			"config": "autoi18n.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.18.4",
+		"minecraft": "~1.21.11",
+		"java": ">=21",
+		"fabric-api": ">=0.141.0"
+	},
+	"suggests": {
+		"modmenu": ">=17.0.0"
+	}
+}

@@ -1,0 +1,14 @@
+{
+	"required": true,
+	"minVersion": "0.8",
+	"package": "dev.sinecraft.autoi18n.client.mixin",
+	"compatibilityLevel": "JAVA_17",
+	"refmap": "autoi18n.refmap.json",
+	"client": [
+		"ClientLanguageMixin",
+		"LanguageManagerMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

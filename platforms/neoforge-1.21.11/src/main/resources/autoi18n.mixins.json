@@ -1,0 +1,13 @@
+{
+	"required": true,
+	"package": "dev.sinecraft.autoi18n.client.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"client": [
+		"ClientLanguageMixin",
+		"ClientLanguageComponentMixin",
+		"LanguageManagerMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

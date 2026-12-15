@@ -1,0 +1,77 @@
+plugins {
+	id 'net.neoforged.moddev.legacyforge' version '2.0.150'
+}
+
+base {
+	archivesName = "autoi18n-forge-1.20.1"
+}
+
+sourceSets {
+	main {
+		java {
+			srcDir '../../core/src/main/java'
+			srcDir '../../client-common/src/main/java'
+			srcDir '../../adapters/mc-legacy-a/src/main/java'
+			srcDir '../../adapters/mc-common/src/main/java'
+		}
+		resources {
+			srcDir '../../client-common/src/main/resources'
+		}
+	}
+}
+
+legacyForge {
+	version = project.forge_version_1_20_1
+	runs {
+		client {
+			client()
+		}
+	}
+	mods {
+		autoi18n {
+			sourceSet sourceSets.main
+		}
+	}
+}
+
+mixin {
+	config 'autoi18n.mixins.json'
+	add sourceSets.main, 'autoi18n.refmap.json'
+}
+
+java {
+	toolchain.languageVersion = JavaLanguageVersion.of(17)
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 17
+}
+
+dependencies {
+	annotationProcessor 'org.spongepowered:mixin:0.8.7'
+	annotationProcessor 'com.google.code.gson:gson:2.10.1'
+	annotationProcessor 'com.google.guava:guava:32.1.3-jre'
+	annotationProcessor 'org.ow2.asm:asm-tree:9.6'
+	annotationProcessor 'org.ow2.asm:asm-commons:9.6'
+}
+
+processResources {
+	def modVersion = project.version
+	inputs.property 'version', modVersion
+	filesMatching('META-INF/mods.toml') {
+		expand 'version': modVersion
+	}
+}
+
+jar {
+	manifest.attributes([
+		'MixinConfigs': 'autoi18n.mixins.json'
+	])
+	from(rootProject.file('LICENSE')) {
+		rename { "${it}_autoi18n" }
+	}
+}
+
+tasks.named('assemble') {
+	dependsOn 'reobfJar'
+}

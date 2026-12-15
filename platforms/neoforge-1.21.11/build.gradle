@@ -1,0 +1,58 @@
+plugins {
+	id 'net.neoforged.moddev' version '2.0.150'
+}
+
+base {
+	archivesName = "autoi18n-neoforge-1.21.11"
+}
+
+sourceSets {
+	main {
+		java {
+			srcDir '../../core/src/main/java'
+			srcDir '../../client-common/src/main/java'
+			srcDir '../../adapters/mc-legacy-b/src/main/java'
+			srcDir '../../adapters/mc-common/src/main/java'
+			srcDir '../../adapters/neoforge-mixins/src/main/java'
+		}
+		resources {
+			srcDir '../../client-common/src/main/resources'
+		}
+	}
+}
+
+neoForge {
+	version = project.neoforge_version_1_21_11
+	runs {
+		client {
+			client()
+		}
+	}
+	mods {
+		autoi18n {
+			sourceSet sourceSets.main
+		}
+	}
+}
+
+java {
+	toolchain.languageVersion = JavaLanguageVersion.of(21)
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 21
+}
+
+processResources {
+	def modVersion = project.version
+	inputs.property 'version', modVersion
+	filesMatching('META-INF/neoforge.mods.toml') {
+		expand 'version': modVersion
+	}
+}
+
+jar {
+	from(rootProject.file('LICENSE')) {
+		rename { "${it}_autoi18n" }
+	}
+}

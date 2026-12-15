@@ -2,9 +2,9 @@
 
 [中文](#中文说明) | [English](#english)
 
-面向 Minecraft 26.4（Fabric Loader 0.20.1 / Java 25）的客户端运行时国际化模组：发现已加载模组语言文件中缺失的翻译 key，通过你自己配置的翻译服务批量翻译，生成本地缓存与运行时资源包并热重载生效，同时导出可直接用于上游 Pull Request 的完整语言 JSON 与统计报告。
+面向 Minecraft 主流版本与多个模组加载器的客户端运行时国际化模组：支持 Fabric（1.20.1 / 1.21.1 / 1.21.11 / 26.4）、NeoForge（1.21.1 / 1.21.11 / 26.4）与 Forge（1.20.1 / 26.4）。发现已加载模组语言文件中缺失的翻译 key，通过你自己配置的翻译服务批量翻译，生成本地缓存与运行时注入并热重载生效，同时导出可直接用于上游 Pull Request 的完整语言 JSON 与统计报告。
 
-Client-side runtime i18n mod for Minecraft 26.4 (Fabric Loader 0.20.1 / Java 25): discovers missing lang keys in loaded mods, translates them in batches through providers you configure, keeps a local cache and a generated runtime resource pack that is hot-reloaded, and exports PR-ready merged language JSON files plus a statistics report.
+Client-side runtime i18n mod for mainstream Minecraft versions and multiple mod loaders: Fabric (1.20.1 / 1.21.1 / 1.21.11 / 26.4), NeoForge (1.21.1 / 1.21.11 / 26.4) and Forge (1.20.1 / 26.4). It discovers missing lang keys in loaded mods, translates them in batches through providers you configure, keeps a local cache and injects translations that are hot-reloaded, and exports PR-ready merged language JSON files plus a statistics report.
 
 - 源码 / Source: <https://github.com/sinecraft-dev/autoi18n>
 - 许可 / License: MIT
@@ -16,25 +16,41 @@ Client-side runtime i18n mod for Minecraft 26.4 (Fabric Loader 0.20.1 / Java 25)
 
 ### 功能概览
 
-- **发现缺失 key**：扫描已加载模组的 `assets/<namespace>/lang/*.json`（以 `en_us.json` 为源语言），对当前目标语言计算缺失 key、已有译文与覆盖率；多个模组共享同一 namespace 时合并条目并记录每个 key 所属模组。游戏内置容器（`minecraft`、`java`、`fabricloader`）不参与模组扫描。
+- **发现缺失 key**：扫描已加载模组的 `assets/<namespace>/lang/*.json`（支持目录根路径与 jar 归档根路径，以 `en_us.json` 为源语言），对当前目标语言计算缺失 key、已有译文与覆盖率；多个模组共享同一 namespace 时合并条目并记录每个 key 所属模组。游戏内置容器（`minecraft`、`java`、`fabricloader`）不参与模组扫描。
 - **目标语言**：默认跟随游戏当前语言，也可固定为任意 locale（如 `zh_cn`、`ja_jp`、`en_us`、`pt_br`），国际化面向所有语言。
 - **只补缺失**：默认只翻译缺失 key，不覆盖官方已有译文；可在高级选项中开启“覆盖已有机器翻译”，通过记录被替换目标文本的 hash 识别此前由 AutoI18n 写入的机器译文。
 - **批量翻译**：按可配置批大小合并请求，要求返回 `key -> 译文` 的 JSON 映射；对缺失 key 自动重试，解析失败重试；支持超时、重试次数、退避、请求间隔与取消；网络请求全部在 `autoi18n-worker` 后台线程执行，不阻塞渲染线程。
 - **占位符与格式保护**：校验译文中 `%s`、`%d`、`%1$s`、`%.2f`、`%%`、`\n` 换行数量、`§a` 等 Minecraft 格式码、`{0}`/`{name}`、`${...}`、`%key%` 与源文一致；校验失败的 key 不写入缓存、不进入资源包，记录为失败并在 UI 报告，游戏继续回退显示英文原文。每类校验规则都可在配置页开关。
 - **本地缓存**：`config/autoi18n/cache/<provider>/<locale>/<namespace>.json` 记录源文本与 SHA-256 hash；源英文变化时自动重新翻译。手动编辑缓存文件后，该条目会被识别为手工译文（`origin: manual`）并优先保留。
 - **覆盖文件**：`config/autoi18n/overrides/<locale>/<namespace>.json` 中人工修订的译文优先于机器缓存，参与运行时资源包构建，并在“导出时加载覆盖文件”开启时合并进导出结果。
-- **运行时注入**：把结果写入 `config/autoi18n/generated/`（`pack.mcmeta` + `assets/<namespace>/lang/<locale>.json`，只包含本模组补充/覆盖的 key）。客户端 Mixin 在 `BuiltInPackSource.loadPacks` 返回后注入该必选资源包，位置 `TOP`；Minecraft 26.4 资源包格式为 104（同时写入 `min_format` / `max_format`）。翻译完成或配置变化后调用客户端资源重载，译文立即生效；官方已有译文默认不被覆盖。
+- **运行时注入**：把结果写入 `config/autoi18n/generated/`（`pack.mcmeta` + `assets/<namespace>/lang/<locale>.json`，只包含本模组补充/覆盖的 key）。所有平台通过 `ClientLanguageMixin` 在客户端语言表构建完成时把 `RuntimeTranslations` 解析出的译文合并进新的可变 `Map` 并写回 `ClientLanguage.storage`（原版传入的是不可变 `Map`），`LanguageManagerMixin` 在语言重载后触发外部重载钩子；三个 NeoForge 版本额外使用 `ClientLanguageComponentMixin` 在三参构造器中完成同样的注入并适配其 `componentStorage` 组件语言缓存。Fabric 26.4 还通过 `BuiltInPackSourceMixin` 在 `BuiltInPackSource.loadPacks` 返回后把生成的资源包以必选、`TOP` 位置注入，资源包格式 104（同时写入 `min_format` / `max_format`）。翻译完成或配置变化后调用客户端资源重载，译文立即生效；官方已有译文默认不被覆盖。
 - **导出**：`config/autoi18n/exports/<namespace>/<locale>.json` 为 UTF-8 pretty JSON、按 key 排序，合并原目标语言已有译文与 AutoI18n 新增译文；`report.json` 汇总每个 namespace 的 `en_us` key 数、原有译文数、新增机器翻译数、失败 key 数、覆盖率前后对比，并单独列出覆盖率偏低的命名空间与没有 `en_us` 语言文件的模组。可切换“仅导出缺失 key”和“导出时加载覆盖文件”。
-- **配置界面**：原版 `Screen` 与原版控件实现，四个标签页：
+- **配置界面**：原版 `Screen` 承载 + 跨版本自绘控件实现（`ConfigUi` 与各版本 `UiCanvas` 适配器），四个标签页：
   - **General**：目标语言模式、固定 locale、启动/重载后自动翻译开关、覆盖已有机器翻译、批大小、超时、重试、请求间隔、退避、低覆盖率阈值、导出目录、仅导出缺失 key、导出时加载覆盖文件、占位符保护规则。
   - **Providers**：配置列表（新建/删除/设为当前）、类型切换、各类型字段编辑、密钥密码框掩码显示、测试连接按钮与结果提示。
   - **Namespaces**：命名空间列表（所属模组、key 总数、已有译文、覆盖率、缺失数、无 `en_us` 警告）、单个翻译、全部翻译、导出、重新扫描、翻页。
   - **Report & Logs**：当前状态与最后错误、配置警告、最近导出报告摘要、失败 key 明细、低覆盖率命名空间、无 `en_us` 语言文件模组提示、扫描警告。
 - **快捷键**：4 个动作（打开设置、翻译当前缺失、导出、重载生成资源包），默认均不占用按键，可在“控制 → 按键绑定 → AutoI18n”中设置；客户端 tick 事件中处理。
 - **客户端命令**：`/autoi18n translate [namespace|all]`、`/autoi18n export`、`/autoi18n status`、`/autoi18n reload`、`/autoi18n config`。
-- **ModMenu 集成**：提供 `modmenu` entrypoint，可从模组菜单打开设置；同时提供 `suggests` 元数据，通过快捷键或命令同样可以打开设置。
+- **ModMenu 集成**：四个 Fabric 版本均提供 `modmenu` entrypoint 与 `suggests` 元数据，可从模组菜单打开设置；NeoForge 与 Forge 通过 `IConfigScreenFactory` / `ConfigScreenHandler` / `MinecraftForge.registerConfigScreen` 提供模组列表配置入口；所有平台都可通过快捷键或 `/autoi18n config` 打开设置。
 - **启动行为**：启动后后台扫描并仅提示缺失数量，不发任何网络请求；在配置中开启“启动后自动翻译”或“资源重载后自动翻译”后自行启用自动翻译。
-- **双语界面**：模组自身 UI 全部使用 `Component.translatable`，`assets/autoi18n/lang/en_us.json` 与 `zh_cn.json` 各 210 个 key 完整对齐，占位符一致。
+- **双语界面**：模组自身 UI 全部经 `LocalizedText` → `Component.translatable` 解析，`assets/autoi18n/lang/en_us.json` 与 `zh_cn.json` 各 210 个 key 完整对齐，占位符一致。
+
+### 支持矩阵
+
+| 加载器 | Minecraft | Java | 构建产物（`platforms/<模块>/build/libs/`） |
+| --- | --- | --- | --- |
+| Fabric（Loom 1.19.7） | 1.20.1 | 17 | `autoi18n-fabric-1.20.1-0.1.0.jar` |
+| Fabric（Loom 1.19.7） | 1.21.1 | 21 | `autoi18n-fabric-1.21.1-0.1.0.jar` |
+| Fabric（Loom 1.19.7） | 1.21.11 | 21 | `autoi18n-fabric-1.21.11-0.1.0.jar` |
+| Fabric（Loom 1.19.7） | 26.4 | 25 | `autoi18n-fabric-26.4-0.1.0.jar` |
+| NeoForge（ModDevGradle 2.0.150） | 1.21.1 | 21 | `autoi18n-neoforge-1.21.1-0.1.0.jar` |
+| NeoForge（ModDevGradle 2.0.150） | 1.21.11 | 21 | `autoi18n-neoforge-1.21.11-0.1.0.jar` |
+| NeoForge（ModDevGradle 2.0.150） | 26.4 | 25 | `autoi18n-neoforge-26.4-0.1.0.jar` |
+| Forge（ModDevGradle legacyforge 2.0.150） | 1.20.1 | 17 | `autoi18n-forge-1.20.1-0.1.0.jar` |
+| Forge（ForgeGradle 7） | 26.4 | 25 | `autoi18n-forge-26.4-0.1.0.jar` |
+
+每个 jar 都是纯客户端模组（`environment = client` / `dist = CLIENT` / `clientSideOnly`），包含完整的核心逻辑、客户端运行时、四页配置界面、Minecraft 版本适配层与 Mixin。Quilt 可直接运行 Fabric 版本。
 
 ### 适用范围
 
@@ -42,17 +58,23 @@ AutoI18n 处理各模组已有 lang key 的翻译与分发。文本直接写在 
 
 ### 环境要求
 
-| 组件 | 版本 |
-| --- | --- |
-| Minecraft | 26.4 |
-| Fabric Loader | >= 0.20.1 |
-| Java | 25 |
-| Fabric API | >= 0.169.3（构建使用 0.169.4+26.4.1） |
-| ModMenu（可选） | 22.0.0-rc.1 |
+| 加载器 | Minecraft | 加载器版本 | 前置 | 可选 |
+| --- | --- | --- | --- | --- |
+| Fabric | 1.20.1 | Fabric Loader >= 0.15.11 | Fabric API >= 0.92.0 | ModMenu >= 7.2.2 |
+| Fabric | 1.21.1 | Fabric Loader >= 0.16.14 | Fabric API >= 0.116.0 | ModMenu >= 11.0.0 |
+| Fabric | 1.21.11 | Fabric Loader >= 0.18.4 | Fabric API >= 0.141.0 | ModMenu >= 17.0.0 |
+| Fabric | 26.4 | Fabric Loader >= 0.20.1 | Fabric API >= 0.169.3 | ModMenu >= 22.0.0-rc.1 |
+| NeoForge | 1.21.1 | >= 21.1.0, < 21.2.0 | — | — |
+| NeoForge | 1.21.11 | >= 21.11.0, < 21.12.0 | — | — |
+| NeoForge | 26.4 | >= 26.4.0.0, < 26.5.0.0 | — | — |
+| Forge | 1.20.1 | >= 47 | — | — |
+| Forge | 26.4 | >= 67 | — | — |
+
+Java 版本随 Minecraft 版本：1.20.1 使用 Java 17，1.21.x 使用 Java 21，26.4 使用 Java 25。
 
 ### 安装与快速上手
 
-1. 将 `autoi18n-0.1.0.jar` 与 Fabric API 放入实例 `mods/` 目录；可选安装 ModMenu。
+1. 根据你的加载器与 Minecraft 版本选择对应的 `autoi18n-<loader>-<mc版本>-0.1.0.jar` 放入实例 `mods/` 目录；Fabric 版本需要安装 Fabric API，可选安装 ModMenu。
 2. 启动游戏后通过 ModMenu、快捷键（默认不占用按键，可在按键设置中配置）或 `/autoi18n config` 打开设置。
 3. 在 **Providers** 页配置翻译服务：填写 `baseUrl`、`model` 等字段；密钥可直接填写或写成 `env:环境变量名`（例如 `env:OPENAI_API_KEY`）。点击 **Test Connection** 可发送一条简短示例验证配置。
 4. 在 **General** 页选择目标语言（跟随游戏语言或固定 locale），点击 **Save & Apply**。
@@ -135,29 +157,35 @@ config/autoi18n/
 
 ### 从源码构建与测试
 
-需要 JDK 25（设置 `JAVA_HOME`）。项目包含 Gradle Wrapper（Gradle 9.8.2）。
+项目是单个 Gradle 9.8.2 多模块工程（包含 Gradle Wrapper），需要 JDK 17、21、25 工具链（1.20.1 模块用 17，1.21.x 模块用 21，26.4 模块用 25）；`JAVA_HOME` 指向 JDK 25 即可，Gradle 通过 Java Toolchain 自动使用已安装的 JDK。若工具链未被自动发现，可用 `-Dorg.gradle.java.installations.paths=<jdk17>,<jdk21>,<jdk25>` 指定。
 
 ```powershell
 # Windows PowerShell
-.\gradlew.bat build          # 编译、运行测试并产出 build/libs/autoi18n-0.1.0.jar
-.\gradlew.bat test           # 仅运行单元测试
-.\gradlew.bat runClient      # 在开发环境中启动客户端
+.\gradlew.bat build                    # 构建全部 9 个平台模块并运行全部单元测试
+.\gradlew.bat :core:test :client-common:test   # 仅运行单元测试
+.\gradlew.bat :fabric-26.4:build       # 只构建某个平台模块（例如 Fabric 26.4）
+.\gradlew.bat :neoforge-26.4:runClient # 在开发环境中启动对应平台的客户端（fabric-1.20.1 / neoforge-1.21.11 / forge-1.20.1 等同理）
 ```
 
-- 52 个 JUnit 5 测试覆盖：语言扫描/合并/覆盖率与差集、占位符与格式校验、缓存命中与源文变化失效、手工缓存编辑识别、覆盖文件优先级与非法覆盖、批量 JSON 解析（含代码块包裹与缺失 key）、重试/退避/回退/取消、非可重试错误快速失败、覆盖机器译文跟踪、15 个 Provider 的请求构造与响应解析/签名（Baidu MD5、Youdao v3、Tencent TC3、Aliyun RPC、Volcengine V4、AWS SigV4）、密钥 `env:` 引用与脱敏、真实 localhost HTTP 传输与超时、生成资源包与导出报告、模组语言文件完整性（210 key 对齐且占位符一致）。
-- 游戏内验证：在 Minecraft 26.4 开发客户端中验证了生成的资源包被识别、选中且为 required/TOP；重载后 `ja_jp` 覆盖文本即时生效；使用本地 mock OpenAI 服务完成端到端自动翻译（批量请求、缓存写入、语言文件生成、热重载、游戏内语言查询命中机器译文）；自动打开配置页并依次切换 General / Providers / Namespaces / Report & Logs 四个标签页完成构建与渲染。
+- 57 个 JUnit 5 测试覆盖：语言扫描（目录与 jar 归档根路径）/合并/覆盖率与差集、占位符与格式校验、缓存命中与源文变化失效、手工缓存编辑识别、覆盖文件优先级与非法覆盖、批量 JSON 解析（含代码块包裹与缺失 key）、重试/退避/回退/取消、非可重试错误快速失败、覆盖机器译文跟踪、15 个 Provider 的请求构造与响应解析/签名（Baidu MD5、Youdao v3、Tencent TC3、Aliyun RPC、Volcengine V4、AWS SigV4）、密钥 `env:` 引用与脱敏、真实 localhost HTTP 传输与超时、生成资源包与导出报告、模组语言文件完整性（210 key 对齐且占位符一致）、语言表注入时对不可变 `Map` 的合并处理，以及跨版本 `ConfigUi` 四标签渲染、标签切换与 Done 关闭流程。
+- 游戏内验证：在 Minecraft 26.4 Fabric 开发客户端中验证了生成的资源包被识别、选中且为 required/TOP；重载后 `ja_jp` 覆盖文本即时生效；使用本地 mock OpenAI 服务完成端到端自动翻译（批量请求、缓存写入、语言文件生成、热重载、游戏内语言查询命中机器译文）；自动打开配置页并依次切换 General / Providers / Namespaces / Report & Logs 四个标签页完成构建与渲染。在 Minecraft 26.4 NeoForge 开发客户端中验证了模组扫描（目录内容根 + 语言命名空间识别）、扫描后自动重载、三参 `ClientLanguage` 注入（`ja_jp` 覆盖文本命中）、配置页自动打开与四标签切换。在 Minecraft 1.20.1 Forge 开发客户端中验证了模组扫描（安全 JAR 内容根 + 语言命名空间识别）、扫描后自动重载、`ClientLanguage` 注入（`ja_jp` 覆盖文本命中），以及在开发环境模组加载提示页上打开配置页并依次切换 General / Providers / Namespaces / Report & Logs 四个标签页。
 
 ### 项目结构
 
 ```
-src/main/java/dev/sinecraft/autoi18n/core/           核心逻辑（扫描、校验、缓存、引擎、资源包构建、导出）
-src/main/java/dev/sinecraft/autoi18n/core/provider/   15 个 Provider 实现与 Provider SPI
-src/client/java/dev/sinecraft/autoi18n/client/       客户端运行时、命令、快捷键、资源包注入
-src/client/java/dev/sinecraft/autoi18n/client/ui/    原版 ConfigScreen 四页配置界面
-src/client/java/dev/sinecraft/autoi18n/client/mixin/ BuiltInPackSource 注入 Mixin
-src/client/java/dev/sinecraft/autoi18n/client/compat/ ModMenu 集成
-src/main/resources/assets/autoi18n/lang/             模组自身 en_us / zh_cn 文本
-src/test/java/dev/sinecraft/autoi18n/core/           JUnit 5 单元测试
+core/                                         纯 Java 17 核心逻辑（扫描、校验、缓存、引擎、资源包构建、导出、Provider SPI 与 15 个 Provider）
+client-common/                                与 Minecraft 无关的客户端运行时、四页 ConfigUi、自绘控件、语言资源（en_us / zh_cn）
+adapters/mc-common/                           1.20.1–26.4 通用的 ClientLanguage / LanguageManager Mixin 与客户端命令注册
+adapters/mc-legacy-a/                         1.20.1 / 1.21.1 的 Screen、UiCanvas、ClientPlatform 适配
+adapters/mc-legacy-b/                         1.21.11 的 Screen、UiCanvas、ClientPlatform 适配
+adapters/mc-modern/                           26.4 的 Screen、UiCanvas、ClientPlatform 适配
+adapters/neoforge-mixins/                     NeoForge 三参 ClientLanguage 构造与 componentStorage 适配 Mixin
+platforms/fabric-1.20.1 … fabric-26.4         Fabric 入口、ModMenu 集成、快捷键、Fabric 元数据与 Mixin 配置
+platforms/neoforge-1.21.1 … neoforge-26.4     NeoForge 入口、模组扫描（ModList / IModFile / JarContents）、快捷键、neoforge.mods.toml、pack.mcmeta 与 Mixin 配置
+platforms/forge-1.20.1                        Forge 1.20.1 入口、模组扫描（ModList / IModFile / SecureJar）、mods.toml（legacyforge + refmap）
+platforms/forge-26.4                          Forge 26.4 入口、模组扫描（ModList / IModFile / SecureJar）、mods.toml（ForgeGradle 7 + 新事件总线）
+core/src/test/                                JUnit 5 核心逻辑测试
+client-common/src/test/                       ConfigUi 与语言文件对齐测试
 ```
 
 ---
@@ -166,21 +194,37 @@ src/test/java/dev/sinecraft/autoi18n/core/           JUnit 5 单元测试
 
 ### What AutoI18n does
 
-- **Discovers missing keys**: scans `assets/<namespace>/lang/*.json` of loaded mods (`en_us.json` as the source locale), computes missing keys and coverage for the active target locale, merges entries when several mods share a namespace and tracks which mod owns each key. Built-in game containers (`minecraft`, `java`, `fabricloader`) stay outside the mod scan.
+- **Discovers missing keys**: scans `assets/<namespace>/lang/*.json` of loaded mods from directory roots and jar archives (`en_us.json` as the source locale), computes missing keys and coverage for the active target locale, merges entries when several mods share a namespace and tracks which mod owns each key. Built-in game containers (`minecraft`, `java`, `fabricloader`) stay outside the mod scan.
 - **Target locale**: follows the current game language by default, or can be fixed to any locale such as `zh_cn`, `ja_jp`, `en_us` or `pt_br`.
 - **Missing keys first**: existing official target translations are preserved. An advanced option enables refreshing translations that AutoI18n itself wrote earlier, tracked by the hash of the replaced target text.
 - **Batched translation engine**: merges a namespace into batches (configurable size), asks for a JSON `key -> translation` mapping, retries missing keys and parse failures, supports timeout, retry count, exponential backoff, request delay and cancellation. All network work runs on the `autoi18n-worker` background thread.
 - **Placeholder and format protection**: validates that `%s`, `%d`, `%1$s`, `%.2f`, `%%`, `\n` counts, Minecraft formatting codes (`§a`), `{0}`/`{name}`, `${...}` and `%key%` survive translation. Invalid results are never cached or injected, are recorded as failures and shown in the UI while the game falls back to English. Every rule group can be toggled in the settings screen.
 - **Local cache**: `config/autoi18n/cache/<provider>/<locale>/<namespace>.json` stores source text and its SHA-256 hash; changed source text triggers a fresh translation. Entries edited by hand are detected and treated as manual translations (`origin: manual`) that take precedence.
 - **Override files**: human revisions in `config/autoi18n/overrides/<locale>/<namespace>.json` win over cached machine output, feed the runtime resource pack and are merged into exports when "Use overrides on export" is enabled.
-- **Runtime resource pack**: writes `config/autoi18n/generated/pack.mcmeta` and `assets/<namespace>/lang/<locale>.json` containing only entries supplied by AutoI18n. A client mixin appends this required pack at `TOP` after `BuiltInPackSource.loadPacks`, using resource pack format 104 with `min_format`/`max_format` for Minecraft 26.4. After translation or configuration changes the client reloads resources so translations apply immediately, while official translations stay untouched by default.
+- **Runtime injection**: writes `config/autoi18n/generated/pack.mcmeta` and `assets/<namespace>/lang/<locale>.json` containing only entries supplied by AutoI18n. On every platform `ClientLanguageMixin` merges the `RuntimeTranslations` result into a new mutable map and assigns it back to `ClientLanguage.storage` once the client language table is built (vanilla passes an immutable map), and `LanguageManagerMixin` triggers the external-reload hook after language reloads; all three NeoForge builds additionally use `ClientLanguageComponentMixin` to perform the same injection in the three-argument constructor and integrate with the `componentStorage` component language cache. Fabric 26.4 also appends the generated pack as required at `TOP` after `BuiltInPackSource.loadPacks` through `BuiltInPackSourceMixin`, using resource pack format 104 with `min_format`/`max_format`. After translation or configuration changes the client reloads resources so translations apply immediately, while official translations stay untouched by default.
 - **Export**: writes UTF-8 pretty, key-sorted `<namespace>/<locale>.json` files under `config/autoi18n/exports/` merging official target translations with AutoI18n additions, plus `report.json` with per-namespace `en_us` key counts, original translations, added machine translations, failed keys, coverage before/after, low-coverage namespaces and mods without an `en_us` lang file. "Missing keys only" and "Use overrides on export" are selectable.
-- **Vanilla-style settings screen** with four tabs: **General** (target mode, fixed locale, auto-translate timing, overwrite option, batching, timeout, retries, delays, threshold, export options, protection rules), **Providers** (profile list/new/delete/activate, provider type picker, fields with masked secret inputs, Test Connection), **Namespaces** (mod owners, key/translated/coverage/missing counts, per-namespace and global translate, export, rescan, paging), **Report & Logs** (status, last error, config warning, last export summary, failed keys, low-coverage namespaces, mods without `en_us`, scan warnings).
+- **Vanilla Screen host with cross-version custom widgets** (`ConfigUi` plus per-version `UiCanvas` adapters) and four tabs: **General** (target mode, fixed locale, auto-translate timing, overwrite option, batching, timeout, retries, delays, threshold, export options, protection rules), **Providers** (profile list/new/delete/activate, provider type picker, fields with masked secret inputs, Test Connection), **Namespaces** (mod owners, key/translated/coverage/missing counts, per-namespace and global translate, export, rescan, paging), **Report & Logs** (status, last error, config warning, last export summary, failed keys, low-coverage namespaces, mods without `en_us`, scan warnings).
 - **Key bindings**: four actions (open settings, translate missing keys, export, reload generated pack), with no default key assigned, configurable under Controls → Key Binds → AutoI18n and handled on client ticks.
 - **Client commands**: `/autoi18n translate [namespace|all]`, `/autoi18n export`, `/autoi18n status`, `/autoi18n reload`, `/autoi18n config`.
-- **ModMenu integration**: `modmenu` entrypoint plus `suggests` metadata; settings are also reachable via key bindings or commands when ModMenu is absent.
+- **ModMenu integration**: all four Fabric builds ship a `modmenu` entrypoint plus `suggests` metadata; NeoForge and Forge expose their mod-list config entry through `IConfigScreenFactory`, `ConfigScreenHandler` and `MinecraftForge.registerConfigScreen`; every platform also opens settings from key bindings or `/autoi18n config`.
 - **Startup behaviour**: a background scan reports missing key counts; network requests start only when you click translate or enable automatic translation after startup / resource reloads in settings.
-- **Bilingual UI**: every mod UI string uses `Component.translatable`; `assets/autoi18n/lang/en_us.json` and `zh_cn.json` contain the same 210 keys with matching placeholders.
+- **Bilingual UI**: every mod UI string resolves through `LocalizedText` → `Component.translatable`; `assets/autoi18n/lang/en_us.json` and `zh_cn.json` contain the same 210 keys with matching placeholders.
+
+### Support matrix
+
+| Loader | Minecraft | Java | Artifact (`platforms/<module>/build/libs/`) |
+| --- | --- | --- | --- |
+| Fabric (Loom 1.19.7) | 1.20.1 | 17 | `autoi18n-fabric-1.20.1-0.1.0.jar` |
+| Fabric (Loom 1.19.7) | 1.21.1 | 21 | `autoi18n-fabric-1.21.1-0.1.0.jar` |
+| Fabric (Loom 1.19.7) | 1.21.11 | 21 | `autoi18n-fabric-1.21.11-0.1.0.jar` |
+| Fabric (Loom 1.19.7) | 26.4 | 25 | `autoi18n-fabric-26.4-0.1.0.jar` |
+| NeoForge (ModDevGradle 2.0.150) | 1.21.1 | 21 | `autoi18n-neoforge-1.21.1-0.1.0.jar` |
+| NeoForge (ModDevGradle 2.0.150) | 1.21.11 | 21 | `autoi18n-neoforge-1.21.11-0.1.0.jar` |
+| NeoForge (ModDevGradle 2.0.150) | 26.4 | 25 | `autoi18n-neoforge-26.4-0.1.0.jar` |
+| Forge (ModDevGradle legacyforge 2.0.150) | 1.20.1 | 17 | `autoi18n-forge-1.20.1-0.1.0.jar` |
+| Forge (ForgeGradle 7) | 26.4 | 25 | `autoi18n-forge-26.4-0.1.0.jar` |
+
+Every jar is a client-only mod (`environment = client` / `dist = CLIENT` / `clientSideOnly`) bundling the full core, client runtime, four-tab settings UI, the Minecraft-version adapter and Mixins. Quilt runs the Fabric builds directly.
 
 ### Scope
 
@@ -188,17 +232,23 @@ AutoI18n translates and distributes existing mod lang keys. When text lives dire
 
 ### Requirements
 
-| Component | Version |
-| --- | --- |
-| Minecraft | 26.4 |
-| Fabric Loader | >= 0.20.1 |
-| Java | 25 |
-| Fabric API | >= 0.169.3 (built against 0.169.4+26.4.1) |
-| ModMenu (optional) | 22.0.0-rc.1 |
+| Loader | Minecraft | Loader version | Required | Optional |
+| --- | --- | --- | --- | --- |
+| Fabric | 1.20.1 | Fabric Loader >= 0.15.11 | Fabric API >= 0.92.0 | ModMenu >= 7.2.2 |
+| Fabric | 1.21.1 | Fabric Loader >= 0.16.14 | Fabric API >= 0.116.0 | ModMenu >= 11.0.0 |
+| Fabric | 1.21.11 | Fabric Loader >= 0.18.4 | Fabric API >= 0.141.0 | ModMenu >= 17.0.0 |
+| Fabric | 26.4 | Fabric Loader >= 0.20.1 | Fabric API >= 0.169.3 | ModMenu >= 22.0.0-rc.1 |
+| NeoForge | 1.21.1 | >= 21.1.0, < 21.2.0 | — | — |
+| NeoForge | 1.21.11 | >= 21.11.0, < 21.12.0 | — | — |
+| NeoForge | 26.4 | >= 26.4.0.0, < 26.5.0.0 | — | — |
+| Forge | 1.20.1 | >= 47 | — | — |
+| Forge | 26.4 | >= 67 | — | — |
+
+Java follows the Minecraft version: Java 17 for 1.20.1, Java 21 for 1.21.x and Java 25 for 26.4.
 
 ### Quick start
 
-1. Put `autoi18n-0.1.0.jar` and Fabric API into the instance `mods/` folder; ModMenu is optional.
+1. Pick the `autoi18n-<loader>-<mc version>-0.1.0.jar` that matches your loader and Minecraft version and put it into the instance `mods/` folder; Fabric builds need Fabric API, and ModMenu is optional.
 2. Open settings from ModMenu, a key binding (no default key assigned) or `/autoi18n config`.
 3. On **Providers**, configure your translation service: fill `baseUrl`, `model` and related fields. Secrets may be literal values or `env:VARIABLE_NAME` references (e.g. `env:OPENAI_API_KEY`). **Test Connection** sends one short sample.
 4. On **General**, choose whether the target locale follows the game or is fixed, then press **Save & Apply**.
@@ -276,28 +326,34 @@ config/autoi18n/
 
 ### Building and testing
 
-JDK 25 is required (`JAVA_HOME`). The Gradle Wrapper (Gradle 9.8.2) is included.
+The project is a single Gradle 9.8.2 multi-module build with the Gradle Wrapper included. It uses Java 17, 21 and 25 toolchains (17 for 1.20.1 modules, 21 for 1.21.x modules, 25 for 26.4 modules); pointing `JAVA_HOME` at JDK 25 is enough because Gradle selects the installed JDKs through Java Toolchain. When toolchains are not auto-detected, pass `-Dorg.gradle.java.installations.paths=<jdk17>,<jdk21>,<jdk25>`.
 
 ```powershell
-.\gradlew.bat build          # compile, test and produce build/libs/autoi18n-0.1.0.jar
-.\gradlew.bat test           # unit tests only
-.\gradlew.bat runClient      # launch a development client
+.\gradlew.bat build                    # build all nine platform modules and run every unit test
+.\gradlew.bat :core:test :client-common:test   # unit tests only
+.\gradlew.bat :fabric-26.4:build       # build one platform module (Fabric 26.4 shown)
+.\gradlew.bat :neoforge-26.4:runClient # launch that platform's development client (same for fabric-1.20.1, neoforge-1.21.11, forge-1.20.1, ...)
 ```
 
-- 52 JUnit 5 tests cover language scanning/merging/coverage/diff, placeholder validation, cache hits and source-change invalidation, manual cache-edit detection, override precedence and invalid overrides, batched JSON parsing (fenced output, partial mappings), retry/backoff/fallback/cancel, fail-fast non-retryable errors, overwritten machine translation tracking, request construction/response parsing/signing for all 15 providers (Baidu MD5, Youdao v3, Tencent TC3, Aliyun RPC, Volcengine V4, AWS SigV4), `env:` secret resolution and redaction, real localhost HTTP transport with timeout, generated resource pack and export report, and mod language file parity (210 aligned keys with matching placeholders).
-- Verified in a Minecraft 26.4 development client: the generated pack is discovered, selected and reported as required/TOP; a reload makes an override visible immediately in `ja_jp`; an end-to-end run against a local mock OpenAI-compatible server performed batched translation, wrote caches and language files, hot-reloaded resources and resolved the machine translation in-game; the settings screen opened and cycled through General / Providers / Namespaces / Report & Logs.
+- 57 JUnit 5 tests cover language scanning (directory and jar archive roots)/merging/coverage/diff, placeholder validation, cache hits and source-change invalidation, manual cache-edit detection, override precedence and invalid overrides, batched JSON parsing (fenced output, partial mappings), retry/backoff/fallback/cancel, fail-fast non-retryable errors, overwritten machine translation tracking, request construction/response parsing/signing for all 15 providers (Baidu MD5, Youdao v3, Tencent TC3, Aliyun RPC, Volcengine V4, AWS SigV4), `env:` secret resolution and redaction, real localhost HTTP transport with timeout, generated resource pack and export report, mod language file parity (210 aligned keys with matching placeholders), merging into the immutable language map during injection, and the cross-version `ConfigUi` four-tab rendering, tab switching and Done close flow.
+- Verified in a Minecraft 26.4 Fabric development client: the generated pack is discovered, selected and reported as required/TOP; a reload makes an override visible immediately in `ja_jp`; an end-to-end run against a local mock OpenAI-compatible server performed batched translation, wrote caches and language files, hot-reloaded resources and resolved the machine translation in-game; the settings screen opened and cycled through General / Providers / Namespaces / Report & Logs. In a Minecraft 26.4 NeoForge development client the run verified mod scanning across content roots and language namespaces, the reload after scanning, the three-argument `ClientLanguage` injection (resolving an override in `ja_jp`), and the settings screen opening and cycling all four tabs. In a Minecraft 1.20.1 Forge development client the run verified mod scanning across secure jar content roots and language namespaces, the reload after scanning, `ClientLanguage` injection (resolving an override in `ja_jp`), and the settings screen opening over the development-environment mod loading notice and cycling through General / Providers / Namespaces / Report & Logs.
 
 ### Project layout
 
 ```
-src/main/java/dev/sinecraft/autoi18n/core/            core logic (scanner, validation, cache, engine, pack builder, exporter)
-src/main/java/dev/sinecraft/autoi18n/core/provider/   provider SPI and 15 implementations
-src/client/java/dev/sinecraft/autoi18n/client/        client runtime, commands, key bindings, pack injector
-src/client/java/dev/sinecraft/autoi18n/client/ui/     vanilla ConfigScreen with four tabs
-src/client/java/dev/sinecraft/autoi18n/client/mixin/  BuiltInPackSource injection mixin
-src/client/java/dev/sinecraft/autoi18n/client/compat/ ModMenu integration
-src/main/resources/assets/autoi18n/lang/              mod en_us / zh_cn language files
-src/test/java/dev/sinecraft/autoi18n/core/            JUnit 5 test suite
+core/                                         pure Java 17 core (scanner, validation, cache, engine, pack builder, exporter, provider SPI and 15 providers)
+client-common/                                Minecraft-independent client runtime, four-tab ConfigUi, custom widgets, language resources (en_us / zh_cn)
+adapters/mc-common/                           shared 1.20.1–26.4 ClientLanguage / LanguageManager mixins and client command registration
+adapters/mc-legacy-a/                         1.20.1 / 1.21.1 Screen, UiCanvas and ClientPlatform adapter
+adapters/mc-legacy-b/                         1.21.11 Screen, UiCanvas and ClientPlatform adapter
+adapters/mc-modern/                           26.4 Screen, UiCanvas and ClientPlatform adapter
+adapters/neoforge-mixins/                     NeoForge three-argument ClientLanguage constructor and componentStorage mixin
+platforms/fabric-1.20.1 … fabric-26.4        Fabric entry points, ModMenu integration, key bindings, metadata and mixin configs
+platforms/neoforge-1.21.1 … neoforge-26.4    NeoForge entry points, mod scanning (ModList / IModFile / JarContents), key bindings, neoforge.mods.toml, pack.mcmeta and mixin configs
+platforms/forge-1.20.1                        Forge 1.20.1 entry point, mod scanner (ModList / IModFile / SecureJar) and mods.toml (legacyforge + mixin refmap)
+platforms/forge-26.4                          Forge 26.4 entry point, mod scanner (ModList / IModFile / SecureJar) and mods.toml (ForgeGradle 7 + new event bus)
+core/src/test/                                JUnit 5 core logic tests
+client-common/src/test/                       ConfigUi and language file parity tests
 ```
 
 ## License

@@ -1,0 +1,69 @@
+plugins {
+	id 'net.minecraftforge.gradle' version '[7.0.17,8)'
+}
+
+base {
+	archivesName = "autoi18n-forge-26.4"
+}
+
+sourceSets {
+	main {
+		java {
+			srcDir '../../core/src/main/java'
+			srcDir '../../client-common/src/main/java'
+			srcDir '../../adapters/mc-modern/src/main/java'
+			srcDir '../../adapters/mc-common/src/main/java'
+		}
+		resources {
+			srcDir '../../client-common/src/main/resources'
+		}
+	}
+}
+
+minecraft {
+	runs {
+		configureEach {
+			workingDir = layout.projectDirectory.dir('run')
+			systemProperty 'eventbus.api.strictRuntimeChecks', 'true'
+			args "--mixin.config=autoi18n.mixins.json"
+		}
+		register('client')
+	}
+}
+
+repositories {
+	minecraft.mavenizer(it)
+	maven fg.forgeMaven
+	maven fg.minecraftLibsMaven
+	mavenCentral()
+}
+
+java {
+	toolchain.languageVersion = JavaLanguageVersion.of(25)
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 25
+}
+
+dependencies {
+	implementation minecraft.dependency("net.minecraftforge:forge:${forge_version_26_4}")
+	annotationProcessor 'net.minecraftforge:eventbus-validator:7.0.6'
+}
+
+processResources {
+	def modVersion = project.version
+	inputs.property 'version', modVersion
+	filesMatching('META-INF/mods.toml') {
+		expand 'version': modVersion
+	}
+}
+
+jar {
+	manifest.attributes([
+		'MixinConfigs': 'autoi18n.mixins.json'
+	])
+	from(rootProject.file('LICENSE')) {
+		rename { "${it}_autoi18n" }
+	}
+}

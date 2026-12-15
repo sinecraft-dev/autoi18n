@@ -1,0 +1,29 @@
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "MIT"
+issueTrackerURL = "https://github.com/sinecraft-dev/autoi18n/issues"
+
+[[mods]]
+modId = "autoi18n"
+version = "${version}"
+displayName = "AutoI18n"
+authors = "sinecraft-dev"
+displayURL = "https://github.com/sinecraft-dev/autoi18n"
+description = "Client-side runtime i18n for Minecraft mods: discovers missing lang keys, translates them through user-configured providers, injects translations live, and exports PR-ready language files."
+
+[[mixins]]
+config = "autoi18n.mixins.json"
+
+[[dependencies.autoi18n]]
+modId = "neoforge"
+type = "required"
+versionRange = "[21.11.0,21.12.0)"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.autoi18n]]
+modId = "minecraft"
+type = "required"
+versionRange = "[1.21.11,1.22.0)"
+ordering = "NONE"
+side = "CLIENT"

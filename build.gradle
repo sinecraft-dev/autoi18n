@@ -1,83 +1,62 @@
 plugins {
-	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'base'
 }
 
-version = project.mod_version
-group = project.maven_group
-
-base {
-	archivesName = project.archives_base_name
+allprojects {
+	group = project.maven_group
+	version = project.mod_version
 }
 
-loom {
-	splitEnvironmentSourceSets()
+subprojects {
+	apply plugin: 'java'
 
-	mods {
-		"autoi18n" {
-			sourceSet sourceSets.main
-			sourceSet sourceSets.client
+	repositories {
+		mavenCentral()
+	}
+
+	tasks.withType(JavaCompile).configureEach {
+		options.encoding = 'UTF-8'
+	}
+
+	tasks.withType(Test).configureEach {
+		useJUnitPlatform()
+		testLogging {
+			events 'passed', 'skipped', 'failed'
+			exceptionFormat = 'full'
 		}
 	}
 }
 
-repositories {
-	maven {
-		name = 'Fabric'
-		url = 'https://maven.fabricmc.net/'
+project(':core') {
+	apply plugin: 'java-library'
+	java {
+		sourceCompatibility = JavaVersion.VERSION_17
+		targetCompatibility = JavaVersion.VERSION_17
 	}
-	maven {
-		name = 'Terraformers'
-		url = 'https://maven.terraformersmc.com/releases/'
+	tasks.withType(JavaCompile).configureEach {
+		options.release = 17
 	}
-	mavenCentral()
-}
-
-dependencies {
-	minecraft "com.mojang:minecraft:${project.minecraft_version}"
-	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
-	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
-	compileOnly("com.terraformersmc:modmenu:${project.modmenu_version}") {
-		transitive = false
-	}
-
-	testImplementation "com.google.code.gson:gson:${project.gson_version}"
-	testImplementation "org.junit.jupiter:junit-jupiter:${project.junit_version}"
-	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
-}
-
-processResources {
-	def modVersion = project.version
-	inputs.property "version", modVersion
-
-	filesMatching("fabric.mod.json") {
-		expand "version": modVersion
+	dependencies {
+		api "com.google.code.gson:gson:${gson_version}"
+		testImplementation "org.junit.jupiter:junit-jupiter:${junit_version}"
+		testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 	}
 }
 
-tasks.withType(JavaCompile).configureEach {
-	it.options.release = 25
-	it.options.encoding = 'UTF-8'
-}
-
-java {
-	withSourcesJar()
-	sourceCompatibility = JavaVersion.VERSION_25
-	targetCompatibility = JavaVersion.VERSION_25
-}
-
-jar {
-	def projectName = project.name
-	inputs.property "projectName", projectName
-
-	from("LICENSE") {
-		rename { "${it}_$projectName" }
+project(':client-common') {
+	apply plugin: 'java-library'
+	java {
+		sourceCompatibility = JavaVersion.VERSION_17
+		targetCompatibility = JavaVersion.VERSION_17
 	}
-}
-
-test {
-	useJUnitPlatform()
-	testLogging {
-		events "passed", "skipped", "failed"
-		exceptionFormat = "full"
+	tasks.withType(JavaCompile).configureEach {
+		options.release = 17
+	}
+	dependencies {
+		api project(':core')
+		compileOnly "org.slf4j:slf4j-api:${slf4j_version}"
+		testImplementation "org.slf4j:slf4j-api:${slf4j_version}"
+		testImplementation "org.junit.jupiter:junit-jupiter:${junit_version}"
+		testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 	}
 }

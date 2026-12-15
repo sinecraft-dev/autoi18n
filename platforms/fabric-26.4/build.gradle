@@ -1,0 +1,64 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version '1.19.7'
+}
+
+base {
+	archivesName = "autoi18n-fabric-26.4"
+}
+
+repositories {
+	maven { name = 'Terraformers'; url = 'https://maven.terraformersmc.com/releases/' }
+}
+
+sourceSets {
+	main {
+		java {
+			srcDir '../../core/src/main/java'
+			srcDir '../../client-common/src/main/java'
+			srcDir '../../adapters/mc-modern/src/main/java'
+			srcDir '../../adapters/mc-common/src/main/java'
+		}
+		resources {
+			srcDir '../../client-common/src/main/resources'
+		}
+	}
+}
+
+loom {
+	mods {
+		"autoi18n" {
+			sourceSet sourceSets.main
+		}
+	}
+}
+
+java {
+	toolchain.languageVersion = JavaLanguageVersion.of(25)
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 25
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:26.4"
+	implementation "net.fabricmc:fabric-loader:${fabric_loader_26_4}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_26_4}"
+	compileOnly("com.terraformersmc:modmenu:${modmenu_26_4}") {
+		transitive = false
+	}
+}
+
+processResources {
+	def modVersion = project.version
+	inputs.property 'version', modVersion
+	filesMatching('fabric.mod.json') {
+		expand 'version': modVersion
+	}
+}
+
+jar {
+	from(rootProject.file('LICENSE')) {
+		rename { "${it}_autoi18n" }
+	}
+}

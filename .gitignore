@@ -6,6 +6,7 @@ classes/
 
 # IDEs
 .idea/
+.eclipse/
 *.iml
 *.ipr
 *.iws
@@ -42,3 +43,6 @@ Thumbs.db
 *.jks
 *.key
 secrets.json
+
+# Local toolchain experiments
+/experiments/
