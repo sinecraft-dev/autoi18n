@@ -105,6 +105,16 @@ class PromptAndConfigTest {
 	}
 
 	@Test
+	void autoSourceLocaleUsesDetectionPromptAndProviderLocalesHelper() {
+		assertTrue(dev.sinecraft.autoi18n.core.provider.ProviderLocales.isAuto("AUTO"));
+		assertFalse(dev.sinecraft.autoi18n.core.provider.ProviderLocales.isAuto("en_us"));
+		String prompt = PromptSupport.systemPrompt(AutoI18nConstants.AUTO_SOURCE_LOCALE, "zh_cn");
+		assertTrue(prompt.contains("Detect the source language"));
+		assertTrue(prompt.contains("Simplified Chinese (zh_cn)"));
+		assertFalse(prompt.contains("(auto)"));
+	}
+
+	@Test
 	void secretResolverSupportsEnvReferencesWithoutLeakingValues() {
 		assertEquals("plain-secret", assertDoesNotThrowConfig(() -> SecretResolver.resolve("plain-secret")));
 		ProviderException missing = assertThrows(ProviderException.class,

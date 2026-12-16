@@ -6,7 +6,8 @@
 	"refmap": "autoi18n.refmap.json",
 	"client": [
 		"ClientLanguageMixin",
-		"LanguageManagerMixin"
+		"LanguageManagerMixin",
+		"ChatListenerMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

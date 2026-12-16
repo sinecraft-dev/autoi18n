@@ -42,8 +42,10 @@
   "autoi18n.option.overwrite_existing": "覆盖已有机器翻译",
   "autoi18n.option.export_missing_only": "仅导出缺失 key",
   "autoi18n.option.overrides_export": "导出时加载覆盖文件",
+  "autoi18n.option.translate_chat": "翻译聊天信息",
   "autoi18n.option.on": "开",
   "autoi18n.option.off": "关",
+  "autoi18n.chat.prefix": "[译]",
 
   "autoi18n.field.fixed_locale": "固定语言代码",
   "autoi18n.field.batch_size": "批大小",

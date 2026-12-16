@@ -30,7 +30,9 @@ public final class GoogleV2Provider extends BaseProvider {
 		JsonObject body = new JsonObject();
 		body.add("q", q);
 		body.addProperty("target", ProviderLocales.googleTarget(targetLocale));
-		body.addProperty("source", Locale.language(sourceLocale));
+		if (!ProviderLocales.isAuto(sourceLocale)) {
+			body.addProperty("source", Locale.language(sourceLocale));
+		}
 		body.addProperty("format", "text");
 		Map<String, String> headers = jsonHeaders("X-Goog-Api-Key", apiKey);
 		JsonElement response = postJson(url, headers, body, cancel);

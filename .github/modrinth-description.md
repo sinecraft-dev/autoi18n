@@ -15,6 +15,7 @@ AutoI18n is a client-side runtime internationalization mod for Minecraft. It dis
 - **In-game configuration screen**: vanilla `Screen` with custom cross-version widgets and four tabs: General, Providers, Namespaces, and Report & Logs. The whole UI is translated in English and Simplified Chinese.
 - **Commands and key binds**: `/autoi18n translate [namespace|all]`, `/autoi18n export`, `/autoi18n status`, `/autoi18n reload`, `/autoi18n config`, plus four unbound-by-default key binds for opening settings, translating pending keys, exporting and reloading the generated pack.
 - **Mod menu integration**: Fabric builds ship a ModMenu entrypoint; NeoForge and Forge builds expose their config screen through the loader's mod list.
+- **Chat translation**: incoming player chat, server system messages and action bar notices are auto-detected and translated into your game language while the original line stays visible; toggle it with "Translate chat messages" in General settings (enabled by default).
 - **Startup behaviour**: scans in the background after launch and reports how many keys are ready to translate. Auto translation after startup or after a resource reload can be enabled in General settings.
 
 ## Supported builds

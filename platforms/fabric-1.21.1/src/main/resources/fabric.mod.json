@@ -14,6 +14,7 @@
 	},
 	"license": "MIT",
 	"environment": "client",
+	"icon": "assets/autoi18n/icon.png",
 	"entrypoints": {
 		"client": [
 			"dev.sinecraft.autoi18n.fabric.AutoI18nFabric"

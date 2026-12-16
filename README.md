@@ -25,9 +25,10 @@ Client-side runtime i18n mod for mainstream Minecraft versions and multiple mod 
 - **覆盖文件与译文编辑**：`config/autoi18n/overrides/<locale>/<namespace>.json` 中人工修订的译文优先于机器缓存，参与运行时资源包构建，并在“导出时加载覆盖文件”开启时合并进导出结果。在 **Namespaces** 页选中命名空间后点击 **编辑译文** 可逐条查看原文并修改或补全译文；点击 **保存并应用** 后立即写入覆盖文件、重建资源包并重载客户端资源，游戏内即时生效。`overrides` 或 `cache` 文件在游戏外被手工修改时，运行时每秒轮询文件指纹并自动应用变更，无需重启游戏。
 - **窗口自适应**：配置页在较小窗口下自动分页（General 设置分页、Providers 字段分页、Namespaces 列表与译文编辑分页、Report 日志分页），所有控件保持在可视区域内且可点击；Provider 说明与密钥提示在字段聚焦时显示于底部状态栏。
 - **运行时注入**：把结果写入 `config/autoi18n/generated/`（`pack.mcmeta` + `assets/<namespace>/lang/<locale>.json`，只包含本模组补充/覆盖的 key）。所有平台通过 `ClientLanguageMixin` 在客户端语言表构建完成时把 `RuntimeTranslations` 解析出的译文合并进新的可变 `Map` 并写回 `ClientLanguage.storage`（原版传入的是不可变 `Map`），`LanguageManagerMixin` 在语言重载后触发外部重载钩子；三个 NeoForge 版本额外使用 `ClientLanguageComponentMixin` 在三参构造器中完成同样的注入并适配其 `componentStorage` 组件语言缓存。Fabric 26.4 还通过 `BuiltInPackSourceMixin` 在 `BuiltInPackSource.loadPacks` 返回后把生成的资源包以必选、`TOP` 位置注入，资源包格式 104（同时写入 `min_format` / `max_format`）。翻译完成或配置变化后调用客户端资源重载，译文立即生效；官方已有译文默认不被覆盖。
+- **聊天翻译**：客户端玩家聊天、服务器系统消息与动作栏提示会通过 `ChatListenerMixin`（26.4 另有 `ChatOverlayMixin`）捕获，自动检测源语言并翻译为当前目标语言；原文保持不变，译文作为额外一行追加在下方（动作栏提示则显示译文覆盖层）。翻译在独立的 `autoi18n-chat` 后台线程执行，带内存缓存、重复消息去重与 500 字符长度限制，可在 **General** 页用“翻译聊天信息”开关启用或关闭（默认开启）。
 - **导出**：`config/autoi18n/exports/<namespace>/<locale>.json` 为 UTF-8 pretty JSON、按 key 排序，合并原目标语言已有译文与 AutoI18n 新增译文；`report.json` 汇总每个 namespace 的 `en_us` key 数、原有译文数、新增机器翻译数、失败 key 数、覆盖率前后对比，并单独列出覆盖率偏低的命名空间与没有 `en_us` 语言文件的模组。可切换“仅导出缺失 key”和“导出时加载覆盖文件”。
 - **配置界面**：原版 `Screen` 承载 + 跨版本自绘控件实现（`ConfigUi` 与各版本 `UiCanvas` 适配器），四个标签页：
-  - **General**：目标语言模式、固定 locale、启动/重载后自动翻译开关、覆盖已有机器翻译、批大小、超时、重试、请求间隔、退避、低覆盖率阈值、导出目录、仅导出缺失 key、导出时加载覆盖文件、占位符保护规则。
+  - **General**：目标语言模式、固定 locale、启动/重载后自动翻译开关、翻译聊天信息开关、覆盖已有机器翻译、批大小、超时、重试、请求间隔、退避、低覆盖率阈值、导出目录、仅导出缺失 key、导出时加载覆盖文件、占位符保护规则。
   - **Providers**：配置列表（新建/删除/设为当前）、类型切换、各类型字段编辑、密钥密码框掩码显示、测试连接按钮与结果提示。
   - **Namespaces**：命名空间列表（所属模组、key 总数、已有译文、覆盖率、待翻译数、无 `en_us` 提示）、单个翻译、全部翻译、导出、重新扫描、编辑译文（人工编辑保存后实时生效）、翻页。
   - **Report & Logs**：当前状态与最后错误、配置警告、最近导出报告摘要、失败 key 明细、低覆盖率命名空间、无 `en_us` 语言文件模组提示、扫描警告。
@@ -35,7 +36,7 @@ Client-side runtime i18n mod for mainstream Minecraft versions and multiple mod 
 - **客户端命令**：`/autoi18n translate [namespace|all]`、`/autoi18n export`、`/autoi18n status`、`/autoi18n reload`、`/autoi18n config`。
 - **ModMenu 集成**：四个 Fabric 版本均提供 `modmenu` entrypoint 与 `suggests` 元数据，可从模组菜单打开设置；NeoForge 与 Forge 通过 `IConfigScreenFactory` / `ConfigScreenHandler` / `MinecraftForge.registerConfigScreen` 提供模组列表配置入口；所有平台都可通过快捷键或 `/autoi18n config` 打开设置。
 - **启动行为**：启动后后台扫描并以中性提示显示待翻译 key 数量，不发任何网络请求；在配置中开启“启动后自动翻译”或“资源重载后自动翻译”后自行启用自动翻译。
-- **双语界面**：模组自身 UI 全部经 `LocalizedText` → `Component.translatable` 解析，`assets/autoi18n/lang/en_us.json` 与 `zh_cn.json` 各 233 个 key 完整对齐，占位符一致。
+- **双语界面**：模组自身 UI 全部经 `LocalizedText` → `Component.translatable` 解析，`assets/autoi18n/lang/en_us.json` 与 `zh_cn.json` 各 235 个 key 完整对齐，占位符一致。
 
 ### 支持矩阵
 
@@ -125,6 +126,7 @@ Java 版本随 Minecraft 版本：1.20.1 使用 Java 17，1.21.x 使用 Java 21�
 | `autoTranslateOnStartup` | `false` | 启动扫描后是否自动开始翻译（默认只扫描提示） |
 | `autoTranslateAfterReload` | `false` | 外部资源重载后是否自动扫描并翻译 |
 | `overwriteExistingMachineTranslations` | `false` | 是否覆盖已有机器翻译（依据被替换目标文本 hash 跟踪） |
+| `translateChatMessages` | `true` | 是否自动翻译客户端聊天、系统消息与动作栏提示 |
 | `batchSize` | `30` | 每次请求包含的最大 key 数（1–100） |
 | `timeoutSeconds` | `45` | 单次请求超时秒数（5–300） |
 | `maxRetries` | `2` | 可重试错误/缺失 key/解析失败的最大重试次数（0–10） |
@@ -208,13 +210,14 @@ client-common/src/test/                       ConfigUi 与语言文件对齐测�
 - **Override files and translation editor**: human revisions in `config/autoi18n/overrides/<locale>/<namespace>.json` win over cached machine output, feed the runtime resource pack and are merged into exports when "Use overrides on export" is enabled. Selecting a namespace in **Namespaces** and pressing **Edit** opens a paged editor showing each key with its source text and current translation; **Save & Apply** writes the override file, rebuilds the runtime pack and reloads client resources so the change applies in game immediately. External edits to `overrides` or `cache` files are detected by a one-second fingerprint watcher and applied automatically while the game is running.
 - **Responsive layout**: on small windows the settings screen paginates automatically (General settings pages, Providers field pages, Namespaces list and editor pages, Report log pages) so every control stays inside the visible area and remains clickable; provider descriptions and field hints appear in the bottom status bar while a field is focused.
 - **Runtime injection**: writes `config/autoi18n/generated/pack.mcmeta` and `assets/<namespace>/lang/<locale>.json` containing only entries supplied by AutoI18n. On every platform `ClientLanguageMixin` merges the `RuntimeTranslations` result into a new mutable map and assigns it back to `ClientLanguage.storage` once the client language table is built (vanilla passes an immutable map), and `LanguageManagerMixin` triggers the external-reload hook after language reloads; all three NeoForge builds additionally use `ClientLanguageComponentMixin` to perform the same injection in the three-argument constructor and integrate with the `componentStorage` component language cache. Fabric 26.4 also appends the generated pack as required at `TOP` after `BuiltInPackSource.loadPacks` through `BuiltInPackSourceMixin`, using resource pack format 104 with `min_format`/`max_format`. After translation or configuration changes the client reloads resources so translations apply immediately, while official translations stay untouched by default.
+- **Chat translation**: incoming player chat, server system messages and action bar notices are captured by `ChatListenerMixin` (plus `ChatOverlayMixin` on 26.4), auto-detected and translated into the effective target locale. The original line stays visible and the translation is appended as an extra line below it (action bar translations are shown in the overlay). Translation runs on a dedicated `autoi18n-chat` background thread with an in-memory cache, duplicate suppression and a 500-character limit, and can be toggled with "Translate chat messages" in **General** (enabled by default).
 - **Export**: writes UTF-8 pretty, key-sorted `<namespace>/<locale>.json` files under `config/autoi18n/exports/` merging official target translations with AutoI18n additions, plus `report.json` with per-namespace `en_us` key counts, original translations, added machine translations, failed keys, coverage before/after, low-coverage namespaces and mods without an `en_us` lang file. "Missing keys only" and "Use overrides on export" are selectable.
-- **Vanilla Screen host with cross-version custom widgets** (`ConfigUi` plus per-version `UiCanvas` adapters) and four tabs: **General** (target mode, fixed locale, auto-translate timing, overwrite option, batching, timeout, retries, delays, threshold, export options, protection rules), **Providers** (profile list/new/delete/activate, provider type picker, fields with masked secret inputs, Test Connection), **Namespaces** (mod owners, key/translated/coverage/to-translate counts, per-namespace and global translate, export, rescan, translation editor with live apply, paging), **Report & Logs** (status, last error, config warning, last export summary, failed keys, low-coverage namespaces, mods without `en_us`, scan warnings).
+- **Vanilla Screen host with cross-version custom widgets** (`ConfigUi` plus per-version `UiCanvas` adapters) and four tabs: **General** (target mode, fixed locale, auto-translate timing, chat translation toggle, overwrite option, batching, timeout, retries, delays, threshold, export options, protection rules), **Providers** (profile list/new/delete/activate, provider type picker, fields with masked secret inputs, Test Connection), **Namespaces** (mod owners, key/translated/coverage/to-translate counts, per-namespace and global translate, export, rescan, translation editor with live apply, paging), **Report & Logs** (status, last error, config warning, last export summary, failed keys, low-coverage namespaces, mods without `en_us`, scan warnings).
 - **Key bindings**: four actions (open settings, translate missing keys, export, reload generated pack), with no default key assigned, configurable under Controls → Key Binds → AutoI18n and handled on client ticks.
 - **Client commands**: `/autoi18n translate [namespace|all]`, `/autoi18n export`, `/autoi18n status`, `/autoi18n reload`, `/autoi18n config`.
 - **ModMenu integration**: all four Fabric builds ship a `modmenu` entrypoint plus `suggests` metadata; NeoForge and Forge expose their mod-list config entry through `IConfigScreenFactory`, `ConfigScreenHandler` and `MinecraftForge.registerConfigScreen`; every platform also opens settings from key bindings or `/autoi18n config`.
 - **Startup behaviour**: a background scan reports how many keys are ready to translate in a neutral notice; network requests start only when you click translate or enable automatic translation after startup / resource reloads in settings.
-- **Bilingual UI**: every mod UI string resolves through `LocalizedText` → `Component.translatable`; `assets/autoi18n/lang/en_us.json` and `zh_cn.json` contain the same 233 keys with matching placeholders.
+- **Bilingual UI**: every mod UI string resolves through `LocalizedText` → `Component.translatable`; `assets/autoi18n/lang/en_us.json` and `zh_cn.json` contain the same 235 keys with matching placeholders.
 
 ### Support matrix
 
@@ -299,6 +302,7 @@ Secrets accept literal values or `env:VARIABLE_NAME`. Logs and error messages re
 | `autoTranslateOnStartup` | `false` | Start translating automatically after the startup scan (default is scan plus notification only) |
 | `autoTranslateAfterReload` | `false` | Scan and translate after external resource reloads |
 | `overwriteExistingMachineTranslations` | `false` | Refresh translations previously written by AutoI18n, tracked by replaced-target hash |
+| `translateChatMessages` | `true` | Automatically translate client chat, system messages and action bar notices |
 | `batchSize` | `30` | Maximum keys per request (1–100) |
 | `timeoutSeconds` | `45` | Per-request timeout (5–300) |
 | `maxRetries` | `2` | Retries for retryable errors, missing keys and parse failures (0–10) |

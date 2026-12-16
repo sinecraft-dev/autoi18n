@@ -30,7 +30,9 @@ public final class DeepLProvider extends BaseProvider {
 		JsonObject body = new JsonObject();
 		body.add("text", texts);
 		body.addProperty("target_lang", ProviderLocales.deeplTarget(targetLocale));
-		body.addProperty("source_lang", ProviderLocales.deeplSource(sourceLocale));
+		if (!ProviderLocales.isAuto(sourceLocale)) {
+			body.addProperty("source_lang", ProviderLocales.deeplSource(sourceLocale));
+		}
 		Map<String, String> headers = jsonHeaders("Authorization", "DeepL-Auth-Key " + apiKey);
 		JsonElement response = postJson(url, headers, body, cancel);
 		JsonElement translations = response.getAsJsonObject().get("translations");

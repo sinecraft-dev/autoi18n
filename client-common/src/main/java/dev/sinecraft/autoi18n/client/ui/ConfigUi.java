@@ -474,6 +474,7 @@ public final class ConfigUi {
 		a.requestDelayMs = b.requestDelayMs;
 		a.autoTranslateOnStartup = b.autoTranslateOnStartup;
 		a.autoTranslateAfterReload = b.autoTranslateAfterReload;
+		a.translateChatMessages = b.translateChatMessages;
 		a.exportDirectory = b.exportDirectory;
 		a.exportMissingOnly = b.exportMissingOnly;
 		a.useOverridesOnExport = b.useOverridesOnExport;
@@ -630,7 +631,7 @@ public final class ConfigUi {
 		int labelWidth = Math.max(78, Math.min(150, columnWidth / 3));
 		int valueWidth = columnWidth - labelWidth;
 		int step = 22;
-		int totalRows = 11;
+		int totalRows = 12;
 		int available = Math.max(step, contentBottom - contentTop);
 		int rowsPerPage;
 		if (available >= totalRows * step + 2) {
@@ -725,6 +726,8 @@ public final class ConfigUi {
 					addToggle(rightX, y, columnWidth, "autoi18n.protection.percent_placeholders", () -> draft.protection.checkPercentPlaceholders,
 						v -> draft.protection.checkPercentPlaceholders = v);
 				}
+				case 11 -> addToggle(left, y, columnWidth, "autoi18n.option.translate_chat", () -> draft.translateChatMessages,
+					v -> draft.translateChatMessages = v);
 				default -> {
 				}
 			}

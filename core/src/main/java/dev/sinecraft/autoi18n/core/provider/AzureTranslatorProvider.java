@@ -27,7 +27,9 @@ public final class AzureTranslatorProvider extends BaseProvider {
 		String url = Urls.appendPath(baseUrl, "/translate");
 		Map<String, String> query = new java.util.LinkedHashMap<>();
 		query.put("api-version", "3.0");
-		query.put("from", ProviderLocales.language(sourceLocale));
+		if (!ProviderLocales.isAuto(sourceLocale)) {
+			query.put("from", ProviderLocales.language(sourceLocale));
+		}
 		query.put("to", ProviderLocales.azureTarget(targetLocale));
 		url = Urls.appendQuery(url, query);
 

@@ -1,5 +1,6 @@
 package dev.sinecraft.autoi18n.core.provider;
 
+import dev.sinecraft.autoi18n.core.AutoI18nConstants;
 import dev.sinecraft.autoi18n.core.LocaleUtil;
 
 import java.util.Locale;
@@ -8,9 +9,14 @@ public final class ProviderLocales {
 	private ProviderLocales() {
 	}
 
+	public static boolean isAuto(String locale) {
+		return AutoI18nConstants.AUTO_SOURCE_LOCALE.equals(LocaleUtil.normalize(locale));
+	}
+
 	public static String englishName(String locale) {
 		String normalized = LocaleUtil.normalize(locale);
 		return switch (normalized) {
+			case "auto" -> "the detected source language";
 			case "zh_cn", "zh_hans" -> "Simplified Chinese";
 			case "zh_tw", "zh_hk", "zh_hant" -> "Traditional Chinese";
 			case "en_us" -> "English";

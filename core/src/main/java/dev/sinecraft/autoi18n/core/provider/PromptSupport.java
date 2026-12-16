@@ -14,9 +14,12 @@ public final class PromptSupport {
 	}
 
 	public static String systemPrompt(String sourceLocale, String targetLocale) {
+		String sourceInstruction = ProviderLocales.isAuto(sourceLocale)
+			? "Detect the source language of every string value of the user's JSON object and translate it to "
+			: "Translate every string value of the user's JSON object from "
+				+ ProviderLocales.englishName(sourceLocale) + " (" + sourceLocale + ") to ";
 		return "You are a precise localization engine for Minecraft mod language files. "
-			+ "Translate every string value of the user's JSON object from "
-			+ ProviderLocales.englishName(sourceLocale) + " (" + sourceLocale + ") to "
+			+ sourceInstruction
 			+ ProviderLocales.englishName(targetLocale) + " (" + targetLocale + "). "
 			+ "Keep JSON keys exactly unchanged. Preserve every placeholder and formatting token exactly, including "
 			+ "printf placeholders such as %s, %d, %1$s, %.2f and %%, newline characters (\\n), "

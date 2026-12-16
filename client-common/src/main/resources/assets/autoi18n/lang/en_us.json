@@ -42,8 +42,10 @@
   "autoi18n.option.overwrite_existing": "Overwrite existing machine translations",
   "autoi18n.option.export_missing_only": "Export missing keys only",
   "autoi18n.option.overrides_export": "Use overrides on export",
+  "autoi18n.option.translate_chat": "Translate chat messages",
   "autoi18n.option.on": "On",
   "autoi18n.option.off": "Off",
+  "autoi18n.chat.prefix": "[Translated]",
 
   "autoi18n.field.fixed_locale": "Fixed locale",
   "autoi18n.field.batch_size": "Batch size",

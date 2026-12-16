@@ -26,7 +26,8 @@ public final class MyMemoryProvider extends BaseSingleItemProvider {
 		String endpoint = base.contains("/get") ? base : Urls.appendPath(base, "/get");
 		Map<String, String> params = new LinkedHashMap<>();
 		params.put("q", text);
-		params.put("langpair", ProviderLocales.webTarget(sourceLocale) + "|" + ProviderLocales.webTarget(targetLocale));
+		String source = ProviderLocales.isAuto(sourceLocale) ? "Autodetect" : ProviderLocales.webTarget(sourceLocale);
+		params.put("langpair", source + "|" + ProviderLocales.webTarget(targetLocale));
 		String email = setting("email");
 		if (!email.isEmpty()) {
 			params.put("de", email);

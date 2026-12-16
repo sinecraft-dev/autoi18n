@@ -268,6 +268,31 @@ class ProviderHttpTest {
 	}
 
 	@Test
+	void autoSourceLocaleOmitsSourceParameterForAutoDetectingProviders() throws Exception {
+		AutoI18nConfig config = new AutoI18nConfig();
+		assertTrue(config.translateChatMessages, "chat translation is enabled by default");
+		String source = AutoI18nConstants.AUTO_SOURCE_LOCALE;
+
+		FakeTransport deepL = new FakeTransport("{\"translations\":[{\"text\":\"甲\"}]}");
+		new DeepLProvider(profile("deepl", "baseUrl", "https://deepl.test/v2/translate", "apiKey", "k"), context(deepL))
+			.translateBatch(List.of(new TranslationItem("a", "A")), source, "zh_cn", CancellationToken.none());
+		JsonObject deepLBody = JsonParser.parseString(deepL.requests.get(0).body()).getAsJsonObject();
+		assertFalse(deepLBody.has("source_lang"));
+		assertEquals("ZH-HANS", deepLBody.get("target_lang").getAsString());
+
+		FakeTransport google = new FakeTransport("{\"data\":{\"translations\":[{\"translatedText\":\"甲\"}]}}");
+		new GoogleV2Provider(profile("google_v2", "baseUrl", "https://google.test/v2", "apiKey", "k"), context(google))
+			.translateBatch(List.of(new TranslationItem("a", "A")), source, "zh_cn", CancellationToken.none());
+		JsonObject googleBody = JsonParser.parseString(google.requests.get(0).body()).getAsJsonObject();
+		assertFalse(googleBody.has("source"));
+
+		FakeTransport azure = new FakeTransport("[{\"translations\":[{\"text\":\"甲\"}]}]");
+		new AzureTranslatorProvider(profile("azure_translator", "baseUrl", "https://azure.test", "apiKey", "k"), context(azure))
+			.translateBatch(List.of(new TranslationItem("a", "A")), source, "zh_cn", CancellationToken.none());
+		assertFalse(azure.requests.get(0).uri().getRawQuery().contains("from="));
+	}
+
+	@Test
 	void customHttpRequiresATextPlaceholder() {
 		FakeTransport transport = new FakeTransport("{\"text\":\"x\"}");
 		ProviderProfile profile = profile("custom_http", "baseUrl", "https://custom.test/api",

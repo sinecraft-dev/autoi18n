@@ -5,7 +5,9 @@
 	"client": [
 		"ClientLanguageMixin",
 		"ClientLanguageComponentMixin",
-		"LanguageManagerMixin"
+		"LanguageManagerMixin",
+		"ChatListenerMixin",
+		"ChatOverlayMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

@@ -15,6 +15,7 @@ public final class AutoI18nConfig {
 	public boolean autoTranslateOnStartup = false;
 	public boolean autoTranslateAfterReload = false;
 	public boolean overwriteExistingMachineTranslations = false;
+	public boolean translateChatMessages = true;
 	public int batchSize = 30;
 	public int timeoutSeconds = 45;
 	public int maxRetries = 2;

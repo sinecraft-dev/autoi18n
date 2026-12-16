@@ -72,7 +72,9 @@ public final class BingFreeProvider extends BaseProvider {
 		String endpoint = base.contains("/translate") ? base : Urls.appendPath(base, "/translate");
 		Map<String, String> params = new LinkedHashMap<>();
 		params.put("api-version", "3.0");
-		params.put("from", ProviderLocales.azureTarget(sourceLocale));
+		if (!ProviderLocales.isAuto(sourceLocale)) {
+			params.put("from", ProviderLocales.azureTarget(sourceLocale));
+		}
 		params.put("to", ProviderLocales.azureTarget(targetLocale));
 		String url = Urls.appendQuery(endpoint, params);
 		boolean refreshed = false;

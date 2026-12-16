@@ -77,14 +77,19 @@ jobs:
         shell: bash
         env:
           JAVA_TOOL_OPTIONS: "-Xmx5g -Dfile.encoding=UTF-8"
+          MOD_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          bash ./gradlew build --no-daemon --stacktrace --console=plain
+          test -n "${MOD_VERSION:-}" || { echo "::error::Version input is required."; exit 1; }
+          bash ./gradlew build -Pmod_version="$MOD_VERSION" --no-daemon --stacktrace --console=plain
 
       - name: Collect platform jars
         shell: bash
+        env:
+          MOD_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
+          test -n "${MOD_VERSION:-}" || { echo "::error::Version input is required."; exit 1; }
           mkdir -p artifacts
           collect() {
             local ID="$1" SRC="$2"
@@ -92,15 +97,15 @@ jobs:
             cp "$SRC" "artifacts/$ID.jar"
             ls -l "artifacts/$ID.jar"
           }
-          collect 26.4-fabric "platforms/fabric-26.4/build/libs/autoi18n-fabric-26.4-0.1.0.jar"
-          collect 1.21.11-fabric "platforms/fabric-1.21.11/build/libs/autoi18n-fabric-1.21.11-0.1.0.jar"
-          collect 1.21.1-fabric "platforms/fabric-1.21.1/build/libs/autoi18n-fabric-1.21.1-0.1.0.jar"
-          collect 1.20.1-fabric "platforms/fabric-1.20.1/build/libs/autoi18n-fabric-1.20.1-0.1.0.jar"
-          collect 26.4-neoforge "platforms/neoforge-26.4/build/libs/autoi18n-neoforge-26.4-0.1.0.jar"
-          collect 1.21.11-neoforge "platforms/neoforge-1.21.11/build/libs/autoi18n-neoforge-1.21.11-0.1.0.jar"
-          collect 1.21.1-neoforge "platforms/neoforge-1.21.1/build/libs/autoi18n-neoforge-1.21.1-0.1.0.jar"
-          collect 26.4-forge "platforms/forge-26.4/build/libs/autoi18n-forge-26.4-0.1.0.jar"
-          collect 1.20.1-forge "platforms/forge-1.20.1/build/libs/autoi18n-forge-1.20.1-0.1.0.jar"
+          collect 26.4-fabric "platforms/fabric-26.4/build/libs/autoi18n-fabric-26.4-$MOD_VERSION.jar"
+          collect 1.21.11-fabric "platforms/fabric-1.21.11/build/libs/autoi18n-fabric-1.21.11-$MOD_VERSION.jar"
+          collect 1.21.1-fabric "platforms/fabric-1.21.1/build/libs/autoi18n-fabric-1.21.1-$MOD_VERSION.jar"
+          collect 1.20.1-fabric "platforms/fabric-1.20.1/build/libs/autoi18n-fabric-1.20.1-$MOD_VERSION.jar"
+          collect 26.4-neoforge "platforms/neoforge-26.4/build/libs/autoi18n-neoforge-26.4-$MOD_VERSION.jar"
+          collect 1.21.11-neoforge "platforms/neoforge-1.21.11/build/libs/autoi18n-neoforge-1.21.11-$MOD_VERSION.jar"
+          collect 1.21.1-neoforge "platforms/neoforge-1.21.1/build/libs/autoi18n-neoforge-1.21.1-$MOD_VERSION.jar"
+          collect 26.4-forge "platforms/forge-26.4/build/libs/autoi18n-forge-26.4-$MOD_VERSION.jar"
+          collect 1.20.1-forge "platforms/forge-1.20.1/build/libs/autoi18n-forge-1.20.1-$MOD_VERSION.jar"
           echo "Total jars: $(ls artifacts/*.jar | wc -l)"
           sha256sum artifacts/*.jar
 

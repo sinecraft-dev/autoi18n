@@ -5,6 +5,8 @@
 	"client": [
 		"ClientLanguageMixin",
 		"LanguageManagerMixin",
+		"ChatListenerMixin",
+		"ChatOverlayMixin",
 		"BuiltInPackSourceMixin"
 	],
 	"injectors": {

@@ -29,6 +29,7 @@ import dev.sinecraft.autoi18n.core.provider.ProviderContext;
 import dev.sinecraft.autoi18n.core.provider.ProviderException;
 import dev.sinecraft.autoi18n.core.provider.ProviderRegistry;
 import dev.sinecraft.autoi18n.core.provider.SecretRedactor;
+import dev.sinecraft.autoi18n.core.provider.TranslationItem;
 import dev.sinecraft.autoi18n.core.provider.TranslationProvider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -63,6 +64,13 @@ public final class AutoI18nRuntime {
 		thread.setDaemon(true);
 		return thread;
 	});
+	private static final ExecutorService CHAT_WORKER = Executors.newSingleThreadExecutor(runnable -> {
+		Thread thread = new Thread(runnable, "autoi18n-chat");
+		thread.setDaemon(true);
+		return thread;
+	});
+	private static final ChatTranslationService CHAT_TRANSLATION = new ChatTranslationService(CHAT_WORKER,
+		AutoI18nRuntime::enqueueUi);
 	private static final ConcurrentLinkedQueue<Runnable> UI_QUEUE = new ConcurrentLinkedQueue<>();
 	private static final AtomicBoolean BUSY = new AtomicBoolean(false);
 	private static final AtomicInteger SUPPRESSED_RELOADS = new AtomicInteger();
@@ -734,6 +742,37 @@ public final class AutoI18nRuntime {
 				.message(LocalizedText.of("autoi18n.status.reload_failed")).lastError(safe).build());
 			notifyUser(LocalizedText.of("autoi18n.toast.reload_failed.title"), LocalizedText.literal(safe));
 		}
+	}
+
+	/**
+	 * Translates one in-game chat line into the effective target locale on a dedicated background
+	 * worker and delivers the result on the client thread. No-op when chat translation is disabled
+	 * or no provider is configured.
+	 */
+	public static void translateChatMessage(String text, Consumer<String> onTranslated) {
+		if (!initialized || text == null || text.isBlank() || onTranslated == null) {
+			return;
+		}
+		AutoI18nConfig snapshot = config;
+		if (snapshot == null || !snapshot.translateChatMessages) {
+			return;
+		}
+		ProviderProfile profile = snapshot.activeProfile();
+		if (profile == null) {
+			return;
+		}
+		String targetLocale = snapshot.effectiveTargetLocale(gameLocale());
+		if (targetLocale == null || targetLocale.isBlank()) {
+			return;
+		}
+		ProviderProfile profileCopy = profile.copy();
+		CHAT_TRANSLATION.submit(text, targetLocale, (source, locale) -> {
+			TranslationProvider provider = ProviderRegistry.builtin().create(profileCopy.copy(),
+				new ProviderContext(new JdkHttpTransport(), snapshot.timeoutSeconds, snapshot.requestDelayMs));
+			Map<String, String> result = provider.translateBatch(List.of(new TranslationItem("chat", source)),
+				AutoI18nConstants.AUTO_SOURCE_LOCALE, locale, new CancellationToken());
+			return result == null ? null : result.get("chat");
+		}, onTranslated);
 	}
 
 	public static boolean startProviderTest(ProviderProfile profile, Consumer<ProviderTestResult> callback) {
