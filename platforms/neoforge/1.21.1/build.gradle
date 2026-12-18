@@ -3,26 +3,26 @@ plugins {
 }
 
 base {
-	archivesName = "autoi18n-neoforge-1.21.11"
+	archivesName = "autoi18n-neoforge-1.21.1"
 }
 
 sourceSets {
 	main {
 		java {
-			srcDir '../../core/src/main/java'
-			srcDir '../../client-common/src/main/java'
-			srcDir '../../adapters/mc-legacy-b/src/main/java'
-			srcDir '../../adapters/mc-common/src/main/java'
-			srcDir '../../adapters/neoforge-mixins/src/main/java'
+			srcDir '../../../core/src/main/java'
+			srcDir '../../../client-common/src/main/java'
+			srcDir '../../../adapters/mc-legacy-a/src/main/java'
+			srcDir '../../../adapters/mc-common/src/main/java'
+			srcDir '../../../adapters/neoforge-mixins/src/main/java'
 		}
 		resources {
-			srcDir '../../client-common/src/main/resources'
+			srcDir '../../../client-common/src/main/resources'
 		}
 	}
 }
 
 neoForge {
-	version = project.neoforge_version_1_21_11
+	version = project.neoforge_version_1_21_1
 	runs {
 		client {
 			client()

@@ -3,7 +3,7 @@ plugins {
 }
 
 base {
-	archivesName = "autoi18n-fabric-1.21.1"
+	archivesName = "autoi18n-fabric-1.20.1"
 }
 
 repositories {
@@ -13,13 +13,13 @@ repositories {
 sourceSets {
 	main {
 		java {
-			srcDir '../../core/src/main/java'
-			srcDir '../../client-common/src/main/java'
-			srcDir '../../adapters/mc-legacy-a/src/main/java'
-			srcDir '../../adapters/mc-common/src/main/java'
+			srcDir '../../../core/src/main/java'
+			srcDir '../../../client-common/src/main/java'
+			srcDir '../../../adapters/mc-legacy-a/src/main/java'
+			srcDir '../../../adapters/mc-common/src/main/java'
 		}
 		resources {
-			srcDir '../../client-common/src/main/resources'
+			srcDir '../../../client-common/src/main/resources'
 		}
 	}
 }
@@ -33,19 +33,19 @@ loom {
 }
 
 java {
-	toolchain.languageVersion = JavaLanguageVersion.of(21)
+	toolchain.languageVersion = JavaLanguageVersion.of(17)
 }
 
 tasks.withType(JavaCompile).configureEach {
-	options.release = 21
+	options.release = 17
 }
 
 dependencies {
-	minecraft "com.mojang:minecraft:1.21.1"
+	minecraft "com.mojang:minecraft:1.20.1"
 	mappings loom.officialMojangMappings()
-	modImplementation "net.fabricmc:fabric-loader:${fabric_loader_1_21_1}"
-	modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_1_21_1}"
-	modCompileOnly("com.terraformersmc:modmenu:${modmenu_1_21_1}") {
+	modImplementation "net.fabricmc:fabric-loader:${fabric_loader_1_20_1}"
+	modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_1_20_1}"
+	modCompileOnly("com.terraformersmc:modmenu:${modmenu_1_20_1}") {
 		transitive = false
 	}
 }

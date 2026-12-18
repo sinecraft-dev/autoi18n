@@ -174,10 +174,10 @@ config/autoi18n/
 
 ```powershell
 # Windows PowerShell
-.\gradlew.bat build                    # 构建全部 9 个平台模块并运行全部单元测试
-.\gradlew.bat :core:test :client-common:test   # 仅运行单元测试
-.\gradlew.bat :fabric-26.4:build       # 只构建某个平台模块（例如 Fabric 26.4）
-.\gradlew.bat :neoforge-26.4:runClient # 在开发环境中启动对应平台的客户端（fabric-1.20.1 / neoforge-1.21.11 / forge-1.20.1 等同理）
+gradle build                    # 构建全部 9 个平台模块并运行全部单元测试
+gradle :core:test :client-common:test   # 仅运行单元测试
+gradle :fabric-26.4:build       # 只构建某个平台模块（例如 Fabric 26.4）
+gradle :neoforge-26.4:runClient # 在开发环境中启动对应平台的客户端（fabric-1.20.1 / neoforge-1.21.11 / forge-1.20.1 等同理）
 ```
 
 - 78 个 JUnit 5 测试覆盖：语言扫描（目录与 jar 归档根路径）/合并/覆盖率与差集、占位符与格式校验、缓存命中与源文变化失效、手工缓存编辑识别、覆盖文件优先级与非法覆盖、批量 JSON 解析（含代码块包裹与缺失 key）、重试/退避/回退/取消、非可重试错误快速失败、覆盖机器译文跟踪、19 个 Provider 的请求构造与响应解析/签名（Baidu MD5、Youdao v3、Tencent TC3、Aliyun RPC、Volcengine V4、AWS SigV4；Google 免费接口按行批量与前缀回退、Bing 翻译页令牌读取与 401 刷新、MyMemory 逐条请求与配额错误、每服务 HTTP 代理）、密钥 `env:` 引用与脱敏、真实 localhost HTTP 传输与超时、生成资源包与导出报告、模组语言文件完整性（233 key 对齐且占位符一致）、语言表注入时对不可变 `Map` 的合并处理、覆盖文件的写入/删除与排序、缓存/覆盖文件变更指纹检测、短窗口下 General 设置与 Provider 列表滚轮滚动、人工译文保存与实时应用，跨版本 `ConfigUi` 四标签渲染、标签切换与 Done 关闭流程，以及 `/autoi18n config` 打开设置页时延迟到下一客户端 tick 的处理。
@@ -355,10 +355,10 @@ config/autoi18n/
 The project is a single Gradle 9.8.2 multi-module build with the Gradle Wrapper included. It uses Java 17, 21 and 25 toolchains (17 for 1.20.1 modules, 21 for 1.21.x modules, 25 for 26.4 modules); pointing `JAVA_HOME` at JDK 25 is enough because Gradle selects the installed JDKs through Java Toolchain. When toolchains are not auto-detected, pass `-Dorg.gradle.java.installations.paths=<jdk17>,<jdk21>,<jdk25>`.
 
 ```powershell
-.\gradlew.bat build                    # build all nine platform modules and run every unit test
-.\gradlew.bat :core:test :client-common:test   # unit tests only
-.\gradlew.bat :fabric-26.4:build       # build one platform module (Fabric 26.4 shown)
-.\gradlew.bat :neoforge-26.4:runClient # launch that platform's development client (same for fabric-1.20.1, neoforge-1.21.11, forge-1.20.1, ...)
+gradle build                    # build all nine platform modules and run every unit test
+gradle :core:test :client-common:test   # unit tests only
+gradle :fabric-26.4:build       # build one platform module (Fabric 26.4 shown)
+gradle :neoforge-26.4:runClient # launch that platform's development client (same for fabric-1.20.1, neoforge-1.21.11, forge-1.20.1, ...)
 ```
 
 - 78 JUnit 5 tests cover language scanning (directory and jar archive roots)/merging/coverage/diff, placeholder validation, cache hits and source-change invalidation, manual cache-edit detection, override precedence and invalid overrides, batched JSON parsing (fenced output, partial mappings), retry/backoff/fallback/cancel, fail-fast non-retryable errors, overwritten machine translation tracking, request construction/response parsing/signing for all 19 providers (Baidu MD5, Youdao v3, Tencent TC3, Aliyun RPC, Volcengine V4, AWS SigV4; Google free line batching and fallback, Bing translator page token fetch and 401 refresh, MyMemory per-key requests and quota errors, per-provider HTTP proxy), `env:` secret resolution and redaction, real localhost HTTP transport with timeout, generated resource pack and export report, mod language file parity (233 aligned keys with matching placeholders), merging into the immutable language map during injection, sorted override file writing/removal, cache/override change fingerprinting, mouse-wheel scrolling of General settings and the Provider list in a short window, manual translation saving with live application, the cross-version `ConfigUi` four-tab rendering, tab switching and Done close flow, and deferring the settings screen opened by `/autoi18n config` to the next client tick.

@@ -17,12 +17,12 @@ include 'fabric-1.20.1', 'fabric-1.21.1', 'fabric-1.21.11', 'fabric-26.4'
 include 'neoforge-1.21.1', 'neoforge-1.21.11', 'neoforge-26.4'
 include 'forge-1.20.1', 'forge-26.4'
 
-project(':fabric-1.20.1').projectDir = file('platforms/fabric-1.20.1')
-project(':fabric-1.21.1').projectDir = file('platforms/fabric-1.21.1')
-project(':fabric-1.21.11').projectDir = file('platforms/fabric-1.21.11')
-project(':fabric-26.4').projectDir = file('platforms/fabric-26.4')
-project(':neoforge-1.21.1').projectDir = file('platforms/neoforge-1.21.1')
-project(':neoforge-1.21.11').projectDir = file('platforms/neoforge-1.21.11')
-project(':neoforge-26.4').projectDir = file('platforms/neoforge-26.4')
-project(':forge-1.20.1').projectDir = file('platforms/forge-1.20.1')
-project(':forge-26.4').projectDir = file('platforms/forge-26.4')
+project(':fabric-1.20.1').projectDir = file('platforms/fabric/1.20.1')
+project(':fabric-1.21.1').projectDir = file('platforms/fabric/1.21.1')
+project(':fabric-1.21.11').projectDir = file('platforms/fabric/1.21.11')
+project(':fabric-26.4').projectDir = file('platforms/fabric/26.4')
+project(':neoforge-1.21.1').projectDir = file('platforms/neoforge/1.21.1')
+project(':neoforge-1.21.11').projectDir = file('platforms/neoforge/1.21.11')
+project(':neoforge-26.4').projectDir = file('platforms/neoforge/26.4')
+project(':forge-1.20.1').projectDir = file('platforms/forge/1.20.1')
+project(':forge-26.4').projectDir = file('platforms/forge/26.4')

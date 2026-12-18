@@ -33,7 +33,6 @@ shaderpacks/
 Thumbs.db
 *.zip
 *.jar
-!gradle/wrapper/gradle-wrapper.jar
 
 # Secrets / local environment
 .env

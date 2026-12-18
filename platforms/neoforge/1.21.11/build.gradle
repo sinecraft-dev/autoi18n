@@ -3,26 +3,26 @@ plugins {
 }
 
 base {
-	archivesName = "autoi18n-neoforge-26.4"
+	archivesName = "autoi18n-neoforge-1.21.11"
 }
 
 sourceSets {
 	main {
 		java {
-			srcDir '../../core/src/main/java'
-			srcDir '../../client-common/src/main/java'
-			srcDir '../../adapters/mc-modern/src/main/java'
-			srcDir '../../adapters/mc-common/src/main/java'
-			srcDir '../../adapters/neoforge-mixins/src/main/java'
+			srcDir '../../../core/src/main/java'
+			srcDir '../../../client-common/src/main/java'
+			srcDir '../../../adapters/mc-legacy-b/src/main/java'
+			srcDir '../../../adapters/mc-common/src/main/java'
+			srcDir '../../../adapters/neoforge-mixins/src/main/java'
 		}
 		resources {
-			srcDir '../../client-common/src/main/resources'
+			srcDir '../../../client-common/src/main/resources'
 		}
 	}
 }
 
 neoForge {
-	version = project.neoforge_version_26_4
+	version = project.neoforge_version_1_21_11
 	runs {
 		client {
 			client()
@@ -36,11 +36,11 @@ neoForge {
 }
 
 java {
-	toolchain.languageVersion = JavaLanguageVersion.of(25)
+	toolchain.languageVersion = JavaLanguageVersion.of(21)
 }
 
 tasks.withType(JavaCompile).configureEach {
-	options.release = 25
+	options.release = 21
 }
 
 processResources {
