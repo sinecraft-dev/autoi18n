@@ -27,6 +27,9 @@ public interface ClientPlatform extends UiHost {
 
 	void notifyUser(LocalizedText title, LocalizedText message);
 
+	default void sendChatMessage(LocalizedText message) {
+	}
+
 	void openConfigScreen();
 
 	String translate(LocalizedText text);

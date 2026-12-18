@@ -25,12 +25,6 @@ public final class LocaleUtil {
 	}
 
 	public static String effectiveTarget(AutoI18nConfig config, String gameLocale) {
-		if (config.targetLocaleMode == AutoI18nConfig.TargetLocaleMode.FIXED) {
-			String fixed = normalize(config.fixedTargetLocale);
-			if (isValidLocale(fixed)) {
-				return fixed;
-			}
-		}
 		String game = normalize(gameLocale);
 		return isValidLocale(game) ? game : AutoI18nConstants.SOURCE_LOCALE;
 	}

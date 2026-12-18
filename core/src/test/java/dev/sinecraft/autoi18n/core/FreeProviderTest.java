@@ -1,8 +1,7 @@
 package dev.sinecraft.autoi18n.core;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonParser;
 import dev.sinecraft.autoi18n.core.provider.BingFreeProvider;
+import dev.sinecraft.autoi18n.core.provider.FreeAutoProvider;
 import dev.sinecraft.autoi18n.core.provider.GoogleFreeProvider;
 import dev.sinecraft.autoi18n.core.provider.MyMemoryProvider;
 import dev.sinecraft.autoi18n.core.provider.ProviderContext;
@@ -121,16 +120,20 @@ class FreeProviderTest {
 		assertTrue(transport.requests.isEmpty());
 	}
 
+	private static String bingPage(String ig, String token) {
+		return "<html><script>var IG:\"" + ig + "\";</script><div data-iid=\"translator.5023\"></div>"
+			+ "<script>var params_AbusePreventionHelper = [1797421730682,\"" + token + "\",3600000];</script></html>";
+	}
+
 	@Test
-	void bingFreeFetchesTokenThenBatchTranslates() throws Exception {
+	void bingFreeLoadsTranslatorPageThenTranslates() throws Exception {
 		FakeTransport transport = new FakeTransport(request -> {
-			if (request.uri().toString().endsWith("/translate/auth")) {
-				return FakeTransport.json("token-1");
+			if (request.method().equals("GET") && request.uri().toString().endsWith("/translator")) {
+				return FakeTransport.json(bingPage("ABCD1234", "tok-1"));
 			}
-			return FakeTransport.json("""
-				[{"translations":[{"text":"你好 %s","to":"zh-Hans"}]},
-				 {"translations":[{"text":"世界","to":"zh-Hans"}]}]
-				""");
+			String body = request.body();
+			String text = body.contains("World") ? "世界" : "你好 %s";
+			return FakeTransport.json("[{\"translations\":[{\"text\":\"" + text + "\",\"to\":\"zh-Hans\"}]}]");
 		});
 		ProviderProfile profile = profile("bing_free", "proxy", "http://127.0.0.1:7689");
 		BingFreeProvider provider = new BingFreeProvider(profile, context(transport));
@@ -140,33 +143,36 @@ class FreeProviderTest {
 			CancellationToken.none());
 
 		assertEquals(Map.of("a", "你好 %s", "b", "世界"), result);
-		assertEquals(2, transport.requests.size());
-		var tokenRequest = transport.requests.get(0);
-		assertEquals("GET", tokenRequest.method());
-		assertEquals("https://edge.microsoft.com/translate/auth", tokenRequest.uri().toString());
+		assertEquals(3, transport.requests.size());
+		var pageRequest = transport.requests.get(0);
+		assertEquals("GET", pageRequest.method());
+		assertEquals("https://cn.bing.com/translator", pageRequest.uri().toString());
 		var translateRequest = transport.requests.get(1);
 		assertEquals("POST", translateRequest.method());
-		assertTrue(translateRequest.uri().toString().startsWith("https://api-edge.cognitive.microsofttranslator.com/translate?"));
-		assertEquals("3.0", queryParam(translateRequest.uri().getRawQuery(), "api-version"));
-		assertEquals("en", queryParam(translateRequest.uri().getRawQuery(), "from"));
-		assertEquals("zh-Hans", queryParam(translateRequest.uri().getRawQuery(), "to"));
-		assertEquals("Bearer token-1", translateRequest.headers().get("Authorization"));
+		assertTrue(translateRequest.uri().toString().startsWith("https://cn.bing.com/ttranslatev3?"));
+		assertEquals("ABCD1234", queryParam(translateRequest.uri().getRawQuery(), "IG"));
+		assertEquals("translator.5023", queryParam(translateRequest.uri().getRawQuery(), "IID"));
 		assertEquals("http://127.0.0.1:7689", translateRequest.proxy().toString());
-		JsonArray body = JsonParser.parseString(translateRequest.body()).getAsJsonArray();
-		assertEquals(2, body.size());
-		assertEquals("Hello %s", body.get(0).getAsJsonObject().get("Text").getAsString());
-		assertEquals("World", body.get(1).getAsJsonObject().get("Text").getAsString());
+		String form = translateRequest.body();
+		assertTrue(form.contains("fromLang=en"));
+		assertTrue(form.contains("to=zh-Hans"));
+		assertTrue(form.contains("token=tok-1"));
+		assertTrue(form.contains("key=1797421730682"));
+		assertTrue(form.contains("text=Hello"));
+		// session is reused for the second text
+		assertEquals(1, transport.requests.stream().filter(r -> r.method().equals("GET")).count());
 	}
 
 	@Test
-	void bingFreeRefreshesTokenAfterUnauthorizedResponse() throws Exception {
-		AtomicInteger tokenRequests = new AtomicInteger();
+	void bingFreeRefreshesSessionAfterUnauthorizedResponse() throws Exception {
+		AtomicInteger pageRequests = new AtomicInteger();
 		FakeTransport transport = new FakeTransport(request -> {
-			if (request.uri().toString().endsWith("/translate/auth")) {
-				return FakeTransport.json(tokenRequests.incrementAndGet() == 1 ? "token-old" : "token-new");
+			if (request.method().equals("GET")) {
+				int page = pageRequests.incrementAndGet();
+				return FakeTransport.json(bingPage(page == 1 ? "AAAA1111" : "BBBB2222",
+					page == 1 ? "tok-old" : "tok-new"));
 			}
-			String auth = request.headers().getOrDefault("Authorization", "");
-			if (auth.equals("Bearer token-old")) {
+			if (request.body().contains("token=tok-old")) {
 				return FakeTransport.status(401, "{\"error\":{\"code\":\"401\",\"message\":\"token expired\"}}");
 			}
 			return FakeTransport.json("[{\"translations\":[{\"text\":\"你好\",\"to\":\"zh-Hans\"}]}]");
@@ -178,8 +184,40 @@ class FreeProviderTest {
 
 		assertEquals(Map.of("a", "你好"), result);
 		assertEquals(4, transport.requests.size());
-		assertEquals(2, tokenRequests.get());
-		assertEquals("Bearer token-new", transport.requests.get(3).headers().get("Authorization"));
+		assertEquals(2, pageRequests.get());
+		assertTrue(transport.requests.get(3).body().contains("token=tok-new"));
+	}
+
+	@Test
+	void providerRateLimitsUseTypeDefaultsAndPerProfileOverrides() {
+		assertEquals(1, dev.sinecraft.autoi18n.core.provider.ProviderRateLimits.concurrency(profile("mymemory")));
+		assertEquals(2, dev.sinecraft.autoi18n.core.provider.ProviderRateLimits.concurrency(profile("free_auto")));
+		assertEquals(8, dev.sinecraft.autoi18n.core.provider.ProviderRateLimits.concurrency(profile("aliyun_mt")));
+		assertEquals(2, dev.sinecraft.autoi18n.core.provider.ProviderRateLimits.concurrency(
+			profile("aliyun_mt", "concurrency", "2")));
+		assertEquals(300L, dev.sinecraft.autoi18n.core.provider.ProviderRateLimits.requestDelayMs(
+			profile("free_auto"), 999L));
+		assertEquals(500L, dev.sinecraft.autoi18n.core.provider.ProviderRateLimits.requestDelayMs(
+			profile("mymemory", "requestDelayMs", "500"), 999L));
+		assertEquals(999L, dev.sinecraft.autoi18n.core.provider.ProviderRateLimits.requestDelayMs(
+			profile("unknown_type"), 999L));
+	}
+
+	@Test
+	void freeAutoFallsBackToMyMemoryWhenBingFails() throws Exception {
+		FakeTransport transport = new FakeTransport(request -> {
+			if (request.uri().toString().contains("cn.bing.com")) {
+				return FakeTransport.status(503, "unavailable");
+			}
+			return FakeTransport.json("{\"responseData\":{\"translatedText\":\"你好\"},\"responseStatus\":200,\"quotaFinished\":false}");
+		});
+		FreeAutoProvider provider = new FreeAutoProvider(profile("free_auto"), context(transport));
+		Map<String, String> result = provider.translateBatch(List.of(new TranslationItem("a", "Hello")),
+			"en_us", "zh_cn", CancellationToken.none());
+		assertEquals(Map.of("a", "你好"), result);
+		assertEquals(2, transport.requests.size());
+		assertTrue(transport.requests.get(0).uri().toString().contains("cn.bing.com"));
+		assertTrue(transport.requests.get(1).uri().toString().contains("api.mymemory.translated.net"));
 	}
 
 	@Test

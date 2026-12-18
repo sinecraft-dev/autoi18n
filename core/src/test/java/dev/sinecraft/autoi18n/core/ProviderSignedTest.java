@@ -144,7 +144,7 @@ class ProviderSignedTest {
 		var request = transport.requests.get(0);
 		Map<String, String> form = parseForm(request.body());
 		assertEquals("TranslateGeneral", form.get("Action"));
-		assertEquals("2018-10-29", form.get("Version"));
+		assertEquals("2018-10-12", form.get("Version"));
 		assertEquals("ak-id", form.get("AccessKeyId"));
 		assertEquals("A", form.get("SourceText"));
 		assertEquals("zh", form.get("TargetLanguage"));
@@ -205,7 +205,7 @@ class ProviderSignedTest {
 	@Test
 	void builtinRegistryExposesAllProvidersAndSupportsRegistration() throws Exception {
 		ProviderRegistry registry = ProviderRegistry.builtin();
-		for (String type : List.of("openai_compatible", "google_free", "bing_free", "mymemory", "anthropic", "gemini",
+		for (String type : List.of("openai_compatible", "free_auto", "google_free", "bing_free", "mymemory", "anthropic", "gemini",
 			"deepl", "google_v2", "azure_translator", "aws_translate", "baidu", "youdao", "tencent_tmt", "aliyun_mt",
 			"volcengine_mt", "libretranslate", "ollama", "custom_http")) {
 			ProviderDescriptor descriptor = registry.descriptor(type);

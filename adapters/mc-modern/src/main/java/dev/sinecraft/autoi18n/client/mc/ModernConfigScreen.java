@@ -18,6 +18,7 @@ public final class ModernConfigScreen extends Screen {
 	private final Screen parent;
 	private final ConfigUi ui;
 	private final ModernCanvas canvas = new ModernCanvas();
+	private boolean textInputActive;
 
 	public ModernConfigScreen(Screen parent, UiHost host) {
 		super(Component.translatable("autoi18n.config.title"));
@@ -56,6 +57,43 @@ public final class ModernConfigScreen extends Screen {
 	public void tick() {
 		super.tick();
 		ui.tick();
+		syncTextInput();
+	}
+
+	/**
+	 * Minecraft 26.x only emits SDL text input events (typed characters) while the window text input is
+	 * started through {@code TextInputManager}; vanilla does that from its own focused widgets, so this
+	 * screen has to start it for the custom-drawn ConfigUi fields.
+	 */
+	private void syncTextInput() {
+		Minecraft client = Minecraft.getInstance();
+		if (client == null) {
+			return;
+		}
+		if (ui.hasFocusedField()) {
+			int[] bounds = ui.focusedFieldBounds();
+			if (bounds != null) {
+				client.textInputManager().setTextInputArea(bounds[0], bounds[1], bounds[2], bounds[3]);
+			}
+			if (!textInputActive) {
+				client.onTextInputFocusChange(this, true);
+				textInputActive = true;
+			}
+		} else if (textInputActive) {
+			client.onTextInputFocusChange(this, false);
+			textInputActive = false;
+		}
+	}
+
+	private void stopTextInput() {
+		if (!textInputActive) {
+			return;
+		}
+		Minecraft client = Minecraft.getInstance();
+		if (client != null) {
+			client.onTextInputFocusChange(this, false);
+		}
+		textInputActive = false;
 	}
 
 	@Override
@@ -68,8 +106,10 @@ public final class ModernConfigScreen extends Screen {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		if (ui.keyPressed(toLogicalKey(event), event.hasControlDown() ? ConfigUi.MODIFIER_CONTROL : 0)) {
+			syncTextInput();
 			return true;
 		}
+		syncTextInput();
 		return super.keyPressed(event);
 	}
 
@@ -88,8 +128,8 @@ public final class ModernConfigScreen extends Screen {
 		int mapped = switch (event.input()) {
 			case 42 -> 259; // backspace
 			case 76 -> 261; // delete
-			case 80 -> 262; // left
-			case 79 -> 263; // right
+			case 79 -> 262; // right
+			case 80 -> 263; // left
 			case 74 -> 268; // home
 			case 77 -> 269; // end
 			default -> -1;
@@ -119,14 +159,31 @@ public final class ModernConfigScreen extends Screen {
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		// Minecraft 26.4 uses SDL button numbering where the left button is 1; ConfigUi expects 0.
 		int logicalButton = event.isLeftMouse() ? 0 : 1;
-		if (ui.mouseClicked(event.x(), event.y(), logicalButton)) {
+		boolean handled = ui.mouseClicked(event.x(), event.y(), logicalButton);
+		syncTextInput();
+		if (handled) {
 			return true;
 		}
 		return super.mouseClicked(event, doubleClick);
 	}
 
 	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		if (ui.mouseScrolled(mouseX, mouseY, scrollY)) {
+			return true;
+		}
+		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+	}
+
+	@Override
+	public void removed() {
+		stopTextInput();
+		super.removed();
+	}
+
+	@Override
 	public void onClose() {
+		stopTextInput();
 		ui.onClose();
 		Minecraft client = Minecraft.getInstance();
 		if (client != null) {

@@ -54,26 +54,27 @@ class PromptAndConfigTest {
 		ConfigStore.LoadResult created = ConfigStore.load(configFile);
 		assertTrue(created.created());
 		assertTrue(Files.isRegularFile(configFile));
-		assertEquals(AutoI18nConfig.TargetLocaleMode.FOLLOW_GAME, created.config().targetLocaleMode);
 		assertNotNull(created.config().activeProfile());
-		assertEquals("openai_compatible", created.config().activeProfile().type);
+		assertEquals("free_auto", created.config().activeProfile().type);
 		assertEquals("", created.config().activeProfile().setting("baseUrl"), "endpoints are never hardcoded");
 		assertEquals("", created.config().activeProfile().setting("apiKey"), "secrets are never hardcoded");
 
 		AutoI18nConfig config = created.config();
 		config.batchSize = 17;
-		config.fixedTargetLocale = "JA-JP";
-		config.targetLocaleMode = AutoI18nConfig.TargetLocaleMode.FIXED;
-		config.providers.get(0).settings.put("baseUrl", "https://example.test/v1");
-		config.providers.get(0).settings.put("apiKey", "env:MY_TEST_KEY");
+		ProviderProfile openai = config.providers.stream()
+			.filter(profile -> "openai_compatible".equals(profile.type)).findFirst().orElseThrow();
+		openai.settings.put("baseUrl", "https://example.test/v1");
+		openai.settings.put("apiKey", "env:MY_TEST_KEY");
 		ConfigStore.save(configFile, config);
 		ConfigStore.LoadResult loaded = ConfigStore.load(configFile);
 		assertFalse(loaded.created());
 		assertEquals(17, loaded.config().batchSize);
-		assertEquals("ja_jp", loaded.config().fixedTargetLocale);
-		assertEquals("ja_jp", loaded.config().effectiveTargetLocale("en_us"));
-		assertEquals("https://example.test/v1", loaded.config().activeProfile().setting("baseUrl"));
-		assertEquals("env:MY_TEST_KEY", loaded.config().activeProfile().setting("apiKey"));
+		// The target locale always follows the game language now.
+		assertEquals("ja_jp", loaded.config().effectiveTargetLocale("JA-JP"));
+		ProviderProfile loadedOpenai = loaded.config().providers.stream()
+			.filter(profile -> "openai_compatible".equals(profile.type)).findFirst().orElseThrow();
+		assertEquals("https://example.test/v1", loadedOpenai.setting("baseUrl"));
+		assertEquals("env:MY_TEST_KEY", loadedOpenai.setting("apiKey"));
 
 		Files.writeString(configFile, "{ definitely broken");
 		ConfigStore.LoadResult broken = ConfigStore.load(configFile);
@@ -92,6 +93,7 @@ class PromptAndConfigTest {
 		config.timeoutSeconds = 1;
 		config.maxRetries = 99;
 		config.retryBackoffMs = -10;
+		config.maxConcurrency = 5000;
 		config.activeProvider = "missing";
 		config.providers = new java.util.ArrayList<>();
 		config.providers.add(new ProviderProfile("one", "openai_compatible"));
@@ -100,6 +102,7 @@ class PromptAndConfigTest {
 		assertEquals(5, config.timeoutSeconds);
 		assertEquals(10, config.maxRetries);
 		assertEquals(0, config.retryBackoffMs);
+		assertEquals(50, config.maxConcurrency);
 		assertEquals("one", config.activeProvider);
 		assertEquals("one", config.activeProfile().name);
 	}

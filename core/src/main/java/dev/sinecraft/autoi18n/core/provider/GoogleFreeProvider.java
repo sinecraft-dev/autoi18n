@@ -27,8 +27,8 @@ public final class GoogleFreeProvider extends BaseSingleItemProvider {
 	}
 
 	@Override
-	public Map<String, String> translateBatch(List<TranslationItem> items, String sourceLocale, String targetLocale,
-			CancellationToken cancel) throws ProviderException {
+	public synchronized Map<String, String> translateBatch(List<TranslationItem> items, String sourceLocale,
+			String targetLocale, CancellationToken cancel) throws ProviderException {
 		Map<String, String> result = new LinkedHashMap<>();
 		sentAny = false;
 		List<TranslationItem> chunk = new ArrayList<>();

@@ -107,6 +107,19 @@ public class ModernClientPlatform implements ClientPlatform {
 	}
 
 	@Override
+	public void sendChatMessage(LocalizedText message) {
+		Minecraft client = Minecraft.getInstance();
+		if (client == null || client.level == null || client.player == null || message == null) {
+			return;
+		}
+		try {
+			client.gui.hud.getChat().addClientSystemMessage(toComponent(message));
+		} catch (RuntimeException e) {
+			LOGGER.debug("AutoI18n chat message failed ({})", e.getClass().getSimpleName());
+		}
+	}
+
+	@Override
 	public void openConfigScreen() {
 		ModernConfigScreen.open(this);
 	}

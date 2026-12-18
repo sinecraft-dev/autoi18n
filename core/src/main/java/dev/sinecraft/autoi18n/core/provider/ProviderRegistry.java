@@ -25,7 +25,18 @@ public final class ProviderRegistry {
 		if (descriptors.containsKey(descriptor.typeId())) {
 			throw new IllegalArgumentException("Provider type already registered: " + descriptor.typeId());
 		}
-		descriptors.put(descriptor.typeId(), descriptor);
+		List<FieldSpec> fields = new ArrayList<>(descriptor.fields());
+		if (fields.stream().noneMatch(field -> "concurrency".equals(field.key()))) {
+			fields.add(new FieldSpec("concurrency", "autoi18n.field.concurrency", false, false,
+				"autoi18n.hint.concurrency"));
+		}
+		if (fields.stream().noneMatch(field -> "requestDelayMs".equals(field.key()))) {
+			fields.add(new FieldSpec("requestDelayMs", "autoi18n.field.request_delay_ms", false, false,
+				"autoi18n.hint.provider_request_delay"));
+		}
+		ProviderDescriptor withRateLimits = new ProviderDescriptor(descriptor.typeId(), descriptor.labelKey(),
+			descriptor.descriptionKey(), fields, descriptor.factory());
+		descriptors.put(descriptor.typeId(), withRateLimits);
 	}
 
 	public synchronized ProviderDescriptor descriptor(String typeId) {
@@ -90,10 +101,14 @@ public final class ProviderRegistry {
 			List.of(new FieldSpec("baseUrl", "autoi18n.field.base_url", false, false, "autoi18n.hint.google_free_base_url"),
 				proxyOptional),
 			GoogleFreeProvider::new));
+		registry.register(new ProviderDescriptor("free_auto",
+			"autoi18n.provider.type.free_auto", "autoi18n.provider.type.free_auto.desc",
+			List.of(new FieldSpec("email", "autoi18n.field.email", false, false, "autoi18n.hint.mymemory_email"),
+				proxyOptional),
+			FreeAutoProvider::new));
 		registry.register(new ProviderDescriptor("bing_free",
 			"autoi18n.provider.type.bing_free", "autoi18n.provider.type.bing_free.desc",
 			List.of(new FieldSpec("baseUrl", "autoi18n.field.base_url", false, false, "autoi18n.hint.bing_free_base_url"),
-				new FieldSpec("tokenUrl", "autoi18n.field.token_url", false, false, "autoi18n.hint.bing_free_token_url"),
 				proxyOptional),
 			BingFreeProvider::new));
 		registry.register(new ProviderDescriptor("mymemory",

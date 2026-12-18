@@ -4,14 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class AutoI18nConfig {
-	public enum TargetLocaleMode {
-		FOLLOW_GAME,
-		FIXED
-	}
-
 	public int schemaVersion = 1;
-	public TargetLocaleMode targetLocaleMode = TargetLocaleMode.FOLLOW_GAME;
-	public String fixedTargetLocale = "zh_cn";
 	public boolean autoTranslateOnStartup = false;
 	public boolean autoTranslateAfterReload = false;
 	public boolean overwriteExistingMachineTranslations = false;
@@ -21,6 +14,7 @@ public final class AutoI18nConfig {
 	public int maxRetries = 2;
 	public long retryBackoffMs = 1000L;
 	public long requestDelayMs = 250L;
+	public int maxConcurrency = 8;
 	public String activeProvider = "openai";
 	public List<ProviderProfile> providers = new ArrayList<>();
 	public String exportDirectory = AutoI18nConstants.ROOT_DIRECTORY + "/exports";
@@ -31,6 +25,13 @@ public final class AutoI18nConfig {
 
 	public static AutoI18nConfig defaults() {
 		AutoI18nConfig config = new AutoI18nConfig();
+		config.activeProvider = "free_auto";
+		ProviderProfile free = new ProviderProfile("free_auto", "free_auto");
+		free.settings.put("email", "");
+		free.settings.put("proxy", "");
+		free.settings.put("concurrency", "2");
+		free.settings.put("requestDelayMs", "300");
+		config.providers.add(free);
 		ProviderProfile profile = new ProviderProfile("openai", "openai_compatible");
 		profile.settings.put("baseUrl", "");
 		profile.settings.put("model", "");
@@ -42,18 +43,12 @@ public final class AutoI18nConfig {
 	}
 
 	public AutoI18nConfig normalize() {
-		if (targetLocaleMode == null) {
-			targetLocaleMode = TargetLocaleMode.FOLLOW_GAME;
-		}
-		fixedTargetLocale = fixedTargetLocale == null ? "zh_cn" : LocaleUtil.normalize(fixedTargetLocale);
-		if (fixedTargetLocale.isEmpty()) {
-			fixedTargetLocale = "zh_cn";
-		}
 		batchSize = clamp(batchSize, 1, 100);
 		timeoutSeconds = clamp(timeoutSeconds, 5, 300);
 		maxRetries = clamp(maxRetries, 0, 10);
 		retryBackoffMs = clamp(retryBackoffMs, 0L, 60_000L);
 		requestDelayMs = clamp(requestDelayMs, 0L, 60_000L);
+		maxConcurrency = clamp(maxConcurrency, 1, 50);
 		if (exportDirectory == null || exportDirectory.isBlank()) {
 			exportDirectory = AutoI18nConstants.ROOT_DIRECTORY + "/exports";
 		}

@@ -6,6 +6,7 @@ import dev.sinecraft.autoi18n.core.AutoI18nPaths;
 import dev.sinecraft.autoi18n.core.CacheFile;
 import dev.sinecraft.autoi18n.core.CacheStore;
 import dev.sinecraft.autoi18n.core.ConfigStore;
+import dev.sinecraft.autoi18n.core.CoverageStats;
 import dev.sinecraft.autoi18n.core.EffectiveTranslations;
 import dev.sinecraft.autoi18n.core.ExportReport;
 import dev.sinecraft.autoi18n.core.Exporter;
@@ -14,6 +15,7 @@ import dev.sinecraft.autoi18n.core.FailureStore;
 import dev.sinecraft.autoi18n.core.GeneratedPackBuilder;
 import dev.sinecraft.autoi18n.core.JsonSupport;
 import dev.sinecraft.autoi18n.core.LanguageInventory;
+import dev.sinecraft.autoi18n.core.LocaleUtil;
 import dev.sinecraft.autoi18n.core.ModRoot;
 import dev.sinecraft.autoi18n.core.NamespaceInventory;
 import dev.sinecraft.autoi18n.core.NamespaceTranslationEngine;
@@ -22,11 +24,13 @@ import dev.sinecraft.autoi18n.core.OverrideStore;
 import dev.sinecraft.autoi18n.core.ProviderProfile;
 import dev.sinecraft.autoi18n.core.RuntimeTranslations;
 import dev.sinecraft.autoi18n.core.TranslationProgress;
+import dev.sinecraft.autoi18n.core.TranslationProgressListener;
 import dev.sinecraft.autoi18n.core.TranslationWatch;
 import dev.sinecraft.autoi18n.core.CancellationToken;
 import dev.sinecraft.autoi18n.core.provider.JdkHttpTransport;
 import dev.sinecraft.autoi18n.core.provider.ProviderContext;
 import dev.sinecraft.autoi18n.core.provider.ProviderException;
+import dev.sinecraft.autoi18n.core.provider.ProviderRateLimits;
 import dev.sinecraft.autoi18n.core.provider.ProviderRegistry;
 import dev.sinecraft.autoi18n.core.provider.SecretRedactor;
 import dev.sinecraft.autoi18n.core.provider.TranslationItem;
@@ -45,6 +49,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -102,6 +108,11 @@ public final class AutoI18nRuntime {
 	private static volatile String translationWatchFingerprint = "";
 	private static int translationWatchTicks;
 	private static volatile Set<String> lastInjectedKeys = Collections.emptySet();
+	private static final ConcurrentLinkedDeque<LocalizedText> LIVE_ACTIVITY = new ConcurrentLinkedDeque<>();
+	private static final ConcurrentHashMap<String, Set<String>> LIVE_TRANSLATED = new ConcurrentHashMap<>();
+	private static final int LIVE_ACTIVITY_LIMIT = 60;
+	private static final java.util.concurrent.atomic.AtomicLong LAST_LIVE_CHAT = new java.util.concurrent.atomic.AtomicLong();
+	private static final long LIVE_CHAT_INTERVAL_MS = 1000L;
 	private static int smokeTicks;
 	private static int smokeTabsVisited;
 	private static int smokeScreenOpenTick = -1;
@@ -439,6 +450,8 @@ public final class AutoI18nRuntime {
 			rejectBusy();
 			return false;
 		}
+		LIVE_ACTIVITY.clear();
+		LIVE_TRANSLATED.clear();
 		AutoI18nConfig snapshot = config.copy();
 		String requested = namespaceOrAll == null || namespaceOrAll.isBlank() ? "all" : namespaceOrAll.trim();
 		List<NamespaceInventory> targets = new ArrayList<>();
@@ -477,8 +490,6 @@ public final class AutoI18nRuntime {
 		return submitOperation(RuntimeStatus.Phase.TRANSLATING,
 			LocalizedText.of("autoi18n.status.translating", "…", 0, targets.size(), providerName),
 			token, providerName, () -> {
-				ProviderContext context = new ProviderContext(new JdkHttpTransport(), snapshot.timeoutSeconds, snapshot.requestDelayMs);
-				TranslationProvider provider = ProviderRegistry.builtin().create(profile, context);
 				int namespaceTotal = targets.size();
 				int totalTranslated = 0;
 				int totalFailed = 0;
@@ -486,47 +497,231 @@ public final class AutoI18nRuntime {
 				int totalRequests = 0;
 				int totalCandidates = 0;
 				boolean cancelled = false;
-
-				for (int i = 0; i < targets.size(); i++) {
-					NamespaceInventory namespace = targets.get(i);
-					int namespaceIndex = i + 1;
-					if (token.isCancelled()) {
-						cancelled = true;
-						break;
+				long providerDelay = ProviderRateLimits.requestDelayMs(profile, snapshot.requestDelayMs);
+				AutoI18nConfig engineConfig = snapshot.copy();
+				engineConfig.requestDelayMs = providerDelay;
+				// Effective concurrency: global device cap and the active provider's own limit.
+				int concurrency = Math.max(1, Math.min(
+					Math.min(snapshot.maxConcurrency, ProviderRateLimits.concurrency(profile)), namespaceTotal));
+				if (concurrency > 1) {
+					int progressTotal = 0;
+					for (NamespaceInventory namespace : targets) {
+						progressTotal += Math.max(0, namespace.stats(locale).missingKeys());
 					}
-					final int baseTranslated = totalTranslated;
-					final int baseFailed = totalFailed;
-					final int baseCacheHits = totalCacheHits;
-					final int baseRequests = totalRequests;
-					final int index = namespaceIndex;
-					final String nsName = namespace.namespace();
-					publishStatus(translationStatus(new TranslationProgress(0, 0, 0, 0, 0, 0, 0, 0, false, null),
-						nsName, index, namespaceTotal, baseTranslated, baseFailed, baseCacheHits, baseRequests, providerName));
-
-					CacheFile cache = cacheStore.load(providerName, locale, nsName);
-					Map<String, String> overrides = overrideStore.load(locale, nsName);
-					NamespaceTranslationResult result = ENGINE.translate(nsName, locale, namespace.enUs(),
-						namespace.language(locale), cache, overrides, profile, provider, snapshot, token,
-						progress -> {
-							if (!token.isCancelled()) {
-								publishStatus(translationStatus(progress, nsName, index, namespaceTotal,
-									baseTranslated, baseFailed, baseCacheHits, baseRequests, providerName));
+					final int progressTotalKeys = Math.max(1, progressTotal);
+					AtomicInteger nextNamespace = new AtomicInteger();
+					AtomicInteger processedTotal = new AtomicInteger();
+					AtomicInteger translatedTotal = new AtomicInteger();
+					AtomicInteger failedTotal = new AtomicInteger();
+					AtomicInteger cacheHitTotal = new AtomicInteger();
+					AtomicInteger overridesTotal = new AtomicInteger();
+					AtomicInteger batchesTotal = new AtomicInteger();
+					AtomicInteger requestsTotal = new AtomicInteger();
+					AtomicInteger candidatesTotal = new AtomicInteger();
+					AtomicBoolean cancelledFlag = new AtomicBoolean();
+					java.util.concurrent.atomic.AtomicReference<Throwable> firstError = new java.util.concurrent.atomic.AtomicReference<>();
+					Object ioLock = new Object();
+					AtomicInteger threadSeq = new AtomicInteger();
+					ExecutorService pool = Executors.newFixedThreadPool(concurrency, runnable -> {
+						Thread thread = new Thread(runnable, "autoi18n-worker-" + threadSeq.incrementAndGet());
+						thread.setDaemon(true);
+						return thread;
+					});
+					Runnable worker = () -> {
+						try {
+						ProviderContext context = new ProviderContext(new JdkHttpTransport(), snapshot.timeoutSeconds,
+							providerDelay);
+						TranslationProvider provider = ProviderRegistry.builtin().create(profile, context);
+						while (!token.isCancelled() && firstError.get() == null) {
+							int i = nextNamespace.getAndIncrement();
+							if (i >= targets.size()) {
+								break;
 							}
-						});
-					if (result.candidates() > 0) {
-						cacheStore.save(result.cache());
-						Map<String, FailureRecord> previous = failureStore.load(providerName, locale, nsName);
-						Map<String, FailureRecord> merged = FailureStore.merge(previous, result.clearedFailureKeys(), result.failures());
-						failureStore.save(providerName, locale, nsName, merged);
+							NamespaceInventory namespace = targets.get(i);
+							final int index = i + 1;
+							final String nsName = namespace.namespace();
+							publishStatus(parallelTranslationStatus(new TranslationProgress(0, 0, 0, 0, 0, 0, 0, 0, false, null),
+								nsName, index, namespaceTotal, processedTotal.get(), progressTotalKeys, translatedTotal.get(),
+								failedTotal.get(), cacheHitTotal.get(), overridesTotal.get(), batchesTotal.get(),
+								requestsTotal.get(), providerName));
+							CacheFile cache = cacheStore.load(providerName, locale, nsName);
+							Map<String, String> overrides = overrideStore.load(locale, nsName);
+							int[] previous = new int[7];
+							try {
+								NamespaceTranslationResult result = ENGINE.translate(nsName, locale, namespace.enUs(),
+									namespace.language(locale), cache, overrides, profile, provider, engineConfig, token,
+									new TranslationProgressListener() {
+										@Override
+										public void onProgress(TranslationProgress progress) {
+											if (token.isCancelled()) {
+												return;
+											}
+											int deltaProcessed = Math.max(0, progress.processed() - previous[0]);
+											int deltaTranslated = Math.max(0, progress.translated() - previous[1]);
+											int deltaFailed = progress.failed() - previous[2];
+											int deltaCacheHits = Math.max(0, progress.cacheHits() - previous[3]);
+											int deltaOverrides = Math.max(0, progress.overridesResolved() - previous[4]);
+											int deltaBatches = Math.max(0, progress.batches() - previous[5]);
+											int deltaRequests = Math.max(0, progress.requests() - previous[6]);
+											previous[0] = progress.processed();
+											previous[1] = progress.translated();
+											previous[2] = progress.failed();
+											previous[3] = progress.cacheHits();
+											previous[4] = progress.overridesResolved();
+											previous[5] = progress.batches();
+											previous[6] = progress.requests();
+											processedTotal.addAndGet(deltaProcessed);
+											translatedTotal.addAndGet(deltaTranslated);
+											failedTotal.updateAndGet(value -> Math.max(0, value + deltaFailed));
+											cacheHitTotal.addAndGet(deltaCacheHits);
+											overridesTotal.addAndGet(deltaOverrides);
+											batchesTotal.addAndGet(deltaBatches);
+											requestsTotal.addAndGet(deltaRequests);
+											TranslationProgress aggregate = new TranslationProgress(processedTotal.get(),
+												progressTotalKeys, translatedTotal.get(), failedTotal.get(), cacheHitTotal.get(),
+												overridesTotal.get(), batchesTotal.get(), requestsTotal.get(), false,
+												progress.currentKey());
+											publishStatus(parallelTranslationStatus(aggregate, nsName, index, namespaceTotal,
+												processedTotal.get(), progressTotalKeys, translatedTotal.get(), failedTotal.get(),
+												cacheHitTotal.get(), overridesTotal.get(), batchesTotal.get(), requestsTotal.get(),
+												providerName));
+										}
+
+										@Override
+										public void onRequest(List<String> keys) {
+											recordLiveRequest(providerName, nsName, keys);
+										}
+
+										@Override
+										public void onKey(String key, String translation, String failureReason) {
+											recordLiveKey(providerName, nsName, key, namespace.enUs().getOrDefault(key, ""), translation, failureReason);
+										}
+
+										@Override
+										public void onCheckpoint(CacheFile working, Map<String, FailureRecord> failures) {
+											synchronized (ioLock) {
+												saveLiveCheckpoint(providerName, locale, nsName, working, failures,
+													overrides.keySet(), cacheStore, failureStore);
+											}
+										}
+									});
+								if (result.candidates() > 0) {
+									synchronized (ioLock) {
+										cacheStore.save(result.cache());
+										Map<String, FailureRecord> previousFailures = failureStore.load(providerName, locale, nsName);
+										Map<String, FailureRecord> merged = FailureStore.merge(previousFailures,
+											result.clearedFailureKeys(), result.failures());
+										failureStore.save(providerName, locale, nsName, merged);
+									}
+								}
+								candidatesTotal.addAndGet(result.candidates());
+								if (result.cancelled()) {
+									cancelledFlag.set(true);
+								}
+							} catch (Throwable error) {
+								if (firstError.compareAndSet(null, error)) {
+									token.cancel();
+								}
+							}
+						}
+						} catch (Throwable error) {
+							if (firstError.compareAndSet(null, error)) {
+								token.cancel();
+							}
+						}
+					};
+					List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
+					for (int w = 0; w < concurrency; w++) {
+						futures.add(pool.submit(worker));
 					}
-					totalTranslated += result.translated();
-					totalFailed += result.failed();
-					totalCacheHits += result.cacheHits();
-					totalRequests += result.requests();
-					totalCandidates += result.candidates();
-					if (result.cancelled()) {
-						cancelled = true;
-						break;
+					pool.shutdown();
+					for (java.util.concurrent.Future<?> future : futures) {
+						try {
+							future.get();
+						} catch (InterruptedException e) {
+							Thread.currentThread().interrupt();
+							token.cancel();
+							cancelledFlag.set(true);
+						} catch (ExecutionException e) {
+							firstError.compareAndSet(null, e.getCause() == null ? e : e.getCause());
+						}
+					}
+					Throwable error = firstError.get();
+					if (error != null) {
+						if (error instanceof RuntimeException runtime) {
+							throw runtime;
+						}
+						throw new RuntimeException(error);
+					}
+					totalTranslated = translatedTotal.get();
+					totalFailed = failedTotal.get();
+					totalCacheHits = cacheHitTotal.get();
+					totalRequests = requestsTotal.get();
+					totalCandidates = candidatesTotal.get();
+					cancelled = cancelledFlag.get() || token.isCancelled();
+				} else {
+					ProviderContext context = new ProviderContext(new JdkHttpTransport(), snapshot.timeoutSeconds, providerDelay);
+					TranslationProvider provider = ProviderRegistry.builtin().create(profile, context);
+					for (int i = 0; i < targets.size(); i++) {
+						NamespaceInventory namespace = targets.get(i);
+						int namespaceIndex = i + 1;
+						if (token.isCancelled()) {
+							cancelled = true;
+							break;
+						}
+						final int baseTranslated = totalTranslated;
+						final int baseFailed = totalFailed;
+						final int baseCacheHits = totalCacheHits;
+						final int baseRequests = totalRequests;
+						final int index = namespaceIndex;
+						final String nsName = namespace.namespace();
+						publishStatus(translationStatus(new TranslationProgress(0, 0, 0, 0, 0, 0, 0, 0, false, null),
+							nsName, index, namespaceTotal, baseTranslated, baseFailed, baseCacheHits, baseRequests, providerName));
+
+						CacheFile cache = cacheStore.load(providerName, locale, nsName);
+						Map<String, String> overrides = overrideStore.load(locale, nsName);
+						NamespaceTranslationResult result = ENGINE.translate(nsName, locale, namespace.enUs(),
+							namespace.language(locale), cache, overrides, profile, provider, engineConfig, token,
+							new TranslationProgressListener() {
+								@Override
+								public void onProgress(TranslationProgress progress) {
+									if (!token.isCancelled()) {
+										publishStatus(translationStatus(progress, nsName, index, namespaceTotal,
+											baseTranslated, baseFailed, baseCacheHits, baseRequests, providerName));
+									}
+								}
+
+								@Override
+								public void onRequest(List<String> keys) {
+									recordLiveRequest(providerName, nsName, keys);
+								}
+
+								@Override
+								public void onKey(String key, String translation, String failureReason) {
+									recordLiveKey(providerName, nsName, key, namespace.enUs().getOrDefault(key, ""), translation, failureReason);
+								}
+
+								@Override
+								public void onCheckpoint(CacheFile working, Map<String, FailureRecord> failures) {
+									saveLiveCheckpoint(providerName, locale, nsName, working, failures,
+										overrides.keySet(), cacheStore, failureStore);
+								}
+							});
+						if (result.candidates() > 0) {
+							cacheStore.save(result.cache());
+							Map<String, FailureRecord> previous = failureStore.load(providerName, locale, nsName);
+							Map<String, FailureRecord> merged = FailureStore.merge(previous, result.clearedFailureKeys(), result.failures());
+							failureStore.save(providerName, locale, nsName, merged);
+						}
+						totalTranslated += result.translated();
+						totalFailed += result.failed();
+						totalCacheHits += result.cacheHits();
+						totalRequests += result.requests();
+						totalCandidates += result.candidates();
+						if (result.cancelled()) {
+							cancelled = true;
+							break;
+						}
 					}
 				}
 
@@ -577,6 +772,19 @@ public final class AutoI18nRuntime {
 					}
 				};
 			});
+	}
+
+	private static RuntimeStatus parallelTranslationStatus(TranslationProgress progress, String namespace, int namespaceIndex,
+			int namespaceTotal, int processed, int total, int translated, int failed, int cacheHits, int overrides,
+			int batches, int requests, String providerName) {
+		TranslationProgress display = new TranslationProgress(processed, total, translated, failed, cacheHits, overrides,
+			batches, requests, progress.cancelled(), progress.currentKey());
+		return RuntimeStatus.builder().phase(RuntimeStatus.Phase.TRANSLATING)
+			.message(LocalizedText.of("autoi18n.status.translating", namespace, namespaceIndex, namespaceTotal, providerName))
+			.busy(true).cancellable(true).progress(display).currentNamespace(namespace)
+			.namespaceIndex(namespaceIndex).namespaceTotal(namespaceTotal)
+			.totalTranslated(translated).totalFailed(failed).totalCacheHits(cacheHits).totalRequests(requests)
+			.providerName(providerName).build();
 	}
 
 	private static RuntimeStatus translationStatus(TranslationProgress progress, String namespace, int namespaceIndex,
@@ -768,7 +976,8 @@ public final class AutoI18nRuntime {
 		ProviderProfile profileCopy = profile.copy();
 		CHAT_TRANSLATION.submit(text, targetLocale, (source, locale) -> {
 			TranslationProvider provider = ProviderRegistry.builtin().create(profileCopy.copy(),
-				new ProviderContext(new JdkHttpTransport(), snapshot.timeoutSeconds, snapshot.requestDelayMs));
+				new ProviderContext(new JdkHttpTransport(), snapshot.timeoutSeconds,
+					ProviderRateLimits.requestDelayMs(profile, snapshot.requestDelayMs)));
 			Map<String, String> result = provider.translateBatch(List.of(new TranslationItem("chat", source)),
 				AutoI18nConstants.AUTO_SOURCE_LOCALE, locale, new CancellationToken());
 			return result == null ? null : result.get("chat");
@@ -779,16 +988,17 @@ public final class AutoI18nRuntime {
 		if (!initialized || profile == null) {
 			return false;
 		}
-		if (!BUSY.compareAndSet(false, true)) {
-			callback.accept(new ProviderTestResult(false, "Another AutoI18n operation is already running"));
-			return false;
-		}
+		// A connection test is read-only and does not share the translation progress, so it may run
+		// while a translation job is still active.
+		boolean ownsBusy = BUSY.compareAndSet(false, true);
 		AutoI18nConfig snapshot = config.copy();
 		String locale = snapshot.effectiveTargetLocale(gameLocale());
 		ProviderProfile copy = profile.copy();
-		publishStatus(RuntimeStatus.builder().phase(RuntimeStatus.Phase.TESTING)
-			.message(LocalizedText.of("autoi18n.status.testing_provider", copy.name)).busy(true)
-			.providerName(copy.name).build());
+		if (ownsBusy) {
+			publishStatus(RuntimeStatus.builder().phase(RuntimeStatus.Phase.TESTING)
+				.message(LocalizedText.of("autoi18n.status.testing_provider", copy.name)).busy(true)
+				.providerName(copy.name).build());
+		}
 		WORKER.execute(() -> {
 			ProviderTestResult result;
 			try {
@@ -807,16 +1017,20 @@ public final class AutoI18nRuntime {
 			}
 			final ProviderTestResult finalResult = result;
 			enqueueUi(() -> {
-				BUSY.set(false);
-				currentCancel = null;
-				publishStatus(RuntimeStatus.idle(LocalizedText.of("autoi18n.status.idle")));
+				if (ownsBusy) {
+					BUSY.set(false);
+					currentCancel = null;
+					publishStatus(RuntimeStatus.idle(LocalizedText.of("autoi18n.status.idle")));
+				}
 				try {
 					callback.accept(finalResult);
 				} catch (RuntimeException e) {
 					LOGGER.warn("AutoI18n provider test callback failed ({})", e.getClass().getSimpleName());
 				}
 				REVISION.incrementAndGet();
-				runPendingAfterOperation();
+				if (ownsBusy) {
+					runPendingAfterOperation();
+				}
 			});
 		});
 		return true;
@@ -983,6 +1197,141 @@ public final class AutoI18nRuntime {
 
 	public static LanguageInventory inventory() {
 		return inventory;
+	}
+
+	public static List<LocalizedText> liveActivity() {
+		return new ArrayList<>(LIVE_ACTIVITY);
+	}
+
+	/**
+	 * Translated key count including translations produced during the current (or just finished)
+	 * session, so the Namespaces tab reflects progress even before a rescan.
+	 */
+	public static int liveTranslatedCount(NamespaceInventory namespace, String locale) {
+		if (namespace == null) {
+			return 0;
+		}
+		CoverageStats base = namespace.stats(locale);
+		Set<String> live = LIVE_TRANSLATED.get(LocaleUtil.normalize(locale) + "|" + namespace.namespace());
+		if (live == null || live.isEmpty()) {
+			return base.translatedKeys();
+		}
+		Map<String, String> target = namespace.language(locale);
+		int translated = 0;
+		for (String key : namespace.enUs().keySet()) {
+			if (NamespaceInventory.isPresent(target.get(key)) || live.contains(key)) {
+				translated++;
+			}
+		}
+		return translated;
+	}
+
+	private static void pushActivity(LocalizedText text) {
+		if (text == null) {
+			return;
+		}
+		LIVE_ACTIVITY.addLast(text);
+		while (LIVE_ACTIVITY.size() > LIVE_ACTIVITY_LIMIT) {
+			LIVE_ACTIVITY.pollFirst();
+		}
+		REVISION.incrementAndGet();
+	}
+
+	private static String keySummary(List<String> keys) {
+		if (keys == null || keys.isEmpty()) {
+			return "…";
+		}
+		StringBuilder builder = new StringBuilder();
+		int shown = Math.min(3, keys.size());
+		for (int i = 0; i < shown; i++) {
+			if (i > 0) {
+				builder.append(", ");
+			}
+			builder.append(keys.get(i));
+		}
+		if (keys.size() > shown) {
+			builder.append(" (+").append(keys.size() - shown).append(")");
+		}
+		return builder.toString();
+	}
+
+	private static void recordLiveRequest(String providerName, String namespace, List<String> keys) {
+		String summary = keySummary(keys);
+		LOGGER.info("AutoI18n [{}] requesting translation for {} key(s): {}", namespace,
+			keys == null ? 0 : keys.size(), summary);
+		LocalizedText activity = LocalizedText.of("autoi18n.live.request", namespace, summary);
+		pushActivity(activity);
+		long now = System.currentTimeMillis();
+		long last = LAST_LIVE_CHAT.get();
+		if (now - last >= LIVE_CHAT_INTERVAL_MS && LAST_LIVE_CHAT.compareAndSet(last, now)) {
+			enqueueUi(() -> {
+				ClientPlatform current = platform;
+				if (current != null) {
+					current.sendChatMessage(LocalizedText.of("autoi18n.live.chat_request", namespace, summary));
+				}
+			});
+		}
+	}
+
+	private static void recordLiveKey(String providerName, String namespace, String key, String sourceText,
+			String translation, String failureReason) {
+		if (failureReason != null && !failureReason.isBlank()) {
+			String reason = failureReason.replaceAll("[\\r\\n]+", " ").trim();
+			if (reason.length() > 160) {
+				reason = reason.substring(0, 160) + "...";
+			}
+			LOGGER.info("AutoI18n [{}] failed key '{}': {}", namespace, key, reason);
+			pushActivity(LocalizedText.of("autoi18n.live.key_failed", namespace, key, reason));
+		} else {
+			String preview = translation == null ? "" : translation.replaceAll("[\\r\\n]+", " ").trim();
+			if (preview.length() > 60) {
+				preview = preview.substring(0, 60) + "...";
+			}
+			String sourcePreview = sourceText == null ? "" : sourceText.replaceAll("[\\r\\n]+", " ").trim();
+			if (sourcePreview.length() > 40) {
+				sourcePreview = sourcePreview.substring(0, 40) + "...";
+			}
+			LOGGER.info("AutoI18n [{}] translated key '{}' ('{}') -> {}", namespace, key, sourcePreview, preview);
+			pushActivity(LocalizedText.of("autoi18n.live.key_translated", namespace, key, preview));
+			long now = System.currentTimeMillis();
+			long last = LAST_LIVE_CHAT.get();
+			final String chatPreview = preview;
+			if (now - last >= LIVE_CHAT_INTERVAL_MS && LAST_LIVE_CHAT.compareAndSet(last, now)) {
+				enqueueUi(() -> {
+					ClientPlatform current = platform;
+					if (current != null) {
+						current.sendChatMessage(LocalizedText.of("autoi18n.live.chat_translated", namespace, key, chatPreview));
+					}
+				});
+			}
+		}
+	}
+
+	private static void saveLiveCheckpoint(String providerName, String locale, String namespace, CacheFile cache,
+			Map<String, FailureRecord> failures, Set<String> overrideKeys, CacheStore cacheRef, FailureStore failureRef) {
+		if (cacheRef == null || failureRef == null || cache == null) {
+			return;
+		}
+		try {
+			synchronized (cacheRef) {
+				if (!cache.entries.isEmpty()) {
+					cacheRef.save(cache);
+				}
+				Map<String, FailureRecord> previous = failureRef.load(providerName, locale, namespace);
+				Map<String, FailureRecord> merged = FailureStore.merge(previous, cache.entries.keySet(),
+					failures == null ? Map.of() : failures);
+				failureRef.save(providerName, locale, namespace, merged);
+			}
+		} catch (IOException e) {
+			LOGGER.debug("AutoI18n live checkpoint save failed ({})", e.getClass().getSimpleName());
+		}
+		Set<String> keys = ConcurrentHashMap.newKeySet();
+		keys.addAll(cache.entries.keySet());
+		if (overrideKeys != null) {
+			keys.addAll(overrideKeys);
+		}
+		LIVE_TRANSLATED.put(LocaleUtil.normalize(locale) + "|" + namespace, keys);
+		REVISION.incrementAndGet();
 	}
 
 	public static RuntimeStatus status() {

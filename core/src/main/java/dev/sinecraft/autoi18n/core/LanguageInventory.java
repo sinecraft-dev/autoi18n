@@ -53,6 +53,37 @@ public final class LanguageInventory {
 		return result;
 	}
 
+	/**
+	 * Mods that ship language files (in some locale other than en_us), do not have en_us and do not
+	 * already provide the target locale, so AutoI18n cannot translate them without a source.
+	 */
+	public List<ModSummary> modsWithLangFilesButNoEnUs(String targetLocale) {
+		List<ModSummary> result = new ArrayList<>();
+		String target = LocaleUtil.normalize(targetLocale);
+		for (ModSummary mod : mods) {
+			if (mod.hasEnUsLang() || mod.modId().equals(AutoI18nConstants.MOD_ID)) {
+				continue;
+			}
+			if (mod.locales().contains(target)) {
+				continue;
+			}
+			if (mod.hasAnyLang()) {
+				result.add(mod);
+			}
+		}
+		return result;
+	}
+
+	public List<ModSummary> modsWithoutAnyLang() {
+		List<ModSummary> result = new ArrayList<>();
+		for (ModSummary mod : mods) {
+			if (!mod.hasAnyLang() && !AutoI18nConstants.MOD_ID.equals(mod.modId())) {
+				result.add(mod);
+			}
+		}
+		return result;
+	}
+
 	public List<NamespaceInventory> namespacesForMod(String modId) {
 		List<NamespaceInventory> result = new ArrayList<>();
 		for (NamespaceInventory namespace : namespaces.values()) {

@@ -52,7 +52,8 @@ public final class LanguageScanner {
 					warnings.add("Could not scan " + root + " in mod " + mod.modId() + ": " + e.getMessage());
 				}
 			}
-			mods.add(new ModSummary(mod.modId(), mod.modName(), modScan.modNamespaces, modScan.hasEnUs, modScan.hasAnyLang));
+			mods.add(new ModSummary(mod.modId(), mod.modName(), modScan.modNamespaces, modScan.hasEnUs, modScan.hasAnyLang,
+				modScan.locales));
 		}
 
 		Map<String, NamespaceInventory> inventoryNamespaces = new LinkedHashMap<>();
@@ -145,6 +146,7 @@ public final class LanguageScanner {
 		private final Map<String, NamespaceAccumulator> namespaces;
 		private final List<String> warnings;
 		private final TreeSet<String> modNamespaces = new TreeSet<>();
+		private final TreeSet<String> locales = new TreeSet<>();
 		private boolean hasEnUs;
 		private boolean hasAnyLang;
 
@@ -163,6 +165,7 @@ public final class LanguageScanner {
 				accumulator.keyOwners.putIfAbsent(entry.getKey(), mod.modId());
 			}
 			modNamespaces.add(namespace);
+			locales.add(locale);
 			hasAnyLang = true;
 			if (AutoI18nConstants.SOURCE_LOCALE.equals(locale)) {
 				hasEnUs = true;

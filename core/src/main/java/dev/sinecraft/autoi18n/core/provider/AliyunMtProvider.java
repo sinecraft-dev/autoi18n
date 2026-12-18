@@ -30,7 +30,7 @@ public final class AliyunMtProvider extends BaseSingleItemProvider {
 		String region = setting("region");
 		Map<String, String> params = new TreeMap<>();
 		params.put("Action", "TranslateGeneral");
-		params.put("Version", "2018-10-29");
+		params.put("Version", "2018-10-12");
 		params.put("Format", "JSON");
 		params.put("AccessKeyId", accessKeyId);
 		params.put("SignatureMethod", "HMAC-SHA1");

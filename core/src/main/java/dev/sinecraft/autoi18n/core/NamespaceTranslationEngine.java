@@ -96,6 +96,115 @@ public final class NamespaceTranslationEngine {
 				}
 				List<String> chunk = new ArrayList<>(pending.subList(start, Math.min(pending.size(), start + batchSize)));
 				batches++;
+				if (provider instanceof dev.sinecraft.autoi18n.core.provider.SingleItemTranslationProvider singleProvider) {
+					for (String key : chunk) {
+						if (token.isCancelled()) {
+							cancelled = true;
+							break outer;
+						}
+						String sourceText = source.getOrDefault(key, "");
+						String translatedText = null;
+						String failureReason = null;
+						int attempts = 0;
+						while (true) {
+							if (token.isCancelled()) {
+								cancelled = true;
+								break;
+							}
+							try {
+								if (requests > 0) {
+									CancellableSleep.sleep(settings.requestDelayMs, token);
+								}
+							} catch (TranslationCancelledException e) {
+								cancelled = true;
+								break;
+							}
+							requests++;
+							progressListener.onRequest(List.of(key));
+							progressListener.onProgress(new TranslationProgress(processed, total, translated, failures.size(),
+								cacheHits, overridesResolved, batches, requests, false, key));
+							try {
+								String rawText = singleProvider.translateItem(sourceText, AutoI18nConstants.SOURCE_LOCALE,
+									normalizedLocale, token);
+								if (rawText == null || rawText.isBlank()) {
+									if (attempts >= settings.maxRetries) {
+										failureReason = "Provider response was missing this key after "
+											+ (settings.maxRetries + 1) + " attempt(s)";
+										break;
+									}
+									attempts++;
+									try {
+										CancellableSleep.sleep(backoffDelay(settings.retryBackoffMs, attempts), token);
+									} catch (TranslationCancelledException cancelError) {
+										cancelled = true;
+										break;
+									}
+									continue;
+								}
+								translatedText = rawText;
+								break;
+							} catch (TranslationCancelledException e) {
+								cancelled = true;
+								break;
+							} catch (ProviderException e) {
+								if (e.retryable() && attempts < settings.maxRetries) {
+									attempts++;
+									try {
+										CancellableSleep.sleep(backoffDelay(settings.retryBackoffMs, attempts), token);
+									} catch (TranslationCancelledException cancelError) {
+										cancelled = true;
+										break;
+									}
+									continue;
+								}
+								failureReason = "Provider error: " + e.getMessage();
+								break;
+							} catch (RuntimeException e) {
+								String detail = e.getClass().getSimpleName()
+									+ (e.getMessage() == null ? "" : ": " + e.getMessage());
+								failureReason = "Unexpected provider error: " + detail;
+								break;
+							}
+						}
+						if (cancelled) {
+							break outer;
+						}
+						if (failureReason == null) {
+							ValidationResult validation = PlaceholderValidator.validate(sourceText, translatedText,
+								settings.protection);
+							if (!validation.valid()) {
+								failureReason = "Validation failed: " + validation.summary();
+							}
+						}
+						if (failureReason != null) {
+							failures.put(key, failure(key, failureReason, source, timestamp));
+							progressListener.onKey(key, null, failureReason);
+							processed++;
+						} else {
+							CacheEntry entry = new CacheEntry();
+							entry.key = key;
+							entry.source = sourceText;
+							entry.sourceHash = Hashing.sha256(sourceText);
+							entry.translation = translatedText;
+							entry.providerType = profile == null ? "" : profile.type;
+							entry.model = profile == null ? "" : profile.setting("model");
+							entry.origin = "machine";
+							entry.updatedAt = timestamp;
+							String existingText = existingTarget == null ? null : existingTarget.get(key);
+							entry.replacedTargetHash = NamespaceInventory.isPresent(existingText)
+								? Hashing.sha256(existingText) : null;
+							working.put(entry);
+							failures.remove(key);
+							progressListener.onKey(key, translatedText, null);
+							processed++;
+							translated++;
+						}
+						progressListener.onCheckpoint(working, failures);
+						progressListener.onProgress(new TranslationProgress(processed, total, translated, failures.size(),
+							cacheHits, overridesResolved, batches, requests, false, null));
+					}
+					continue;
+				}
 				List<String> remaining = new ArrayList<>(chunk);
 				int consecutiveFailures = 0;
 
@@ -119,6 +228,7 @@ public final class NamespaceTranslationEngine {
 						for (String key : remaining) {
 							items.add(new TranslationItem(key, source.getOrDefault(key, "")));
 						}
+						progressListener.onRequest(List.copyOf(remaining));
 						progressListener.onProgress(new TranslationProgress(processed, total, translated, failures.size(),
 							cacheHits, overridesResolved, batches, requests, false, keyLabel(items)));
 						Map<String, String> raw = provider.translateBatch(items, AutoI18nConstants.SOURCE_LOCALE,
@@ -139,17 +249,23 @@ public final class NamespaceTranslationEngine {
 							continue;
 						}
 						for (String key : remaining) {
-							failures.put(key, failure(key, "Provider error: " + e.getMessage(), source, timestamp));
+							String reason = "Provider error: " + e.getMessage();
+							failures.put(key, failure(key, reason, source, timestamp));
+							progressListener.onKey(key, null, reason);
 							processed++;
 						}
+						progressListener.onCheckpoint(working, failures);
 						remaining.clear();
 						break;
 					} catch (RuntimeException e) {
 						String detail = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage());
 						for (String key : remaining) {
-							failures.put(key, failure(key, "Unexpected provider error: " + detail, source, timestamp));
+							String reason = "Unexpected provider error: " + detail;
+							failures.put(key, failure(key, reason, source, timestamp));
+							progressListener.onKey(key, null, reason);
 							processed++;
 						}
+						progressListener.onCheckpoint(working, failures);
 						remaining.clear();
 						break;
 					}
@@ -165,7 +281,9 @@ public final class NamespaceTranslationEngine {
 						String sourceText = source.getOrDefault(key, "");
 						ValidationResult validation = PlaceholderValidator.validate(sourceText, translatedText, settings.protection);
 						if (!validation.valid()) {
-							failures.put(key, failure(key, "Validation failed: " + validation.summary(), source, timestamp));
+							String reason = "Validation failed: " + validation.summary();
+							failures.put(key, failure(key, reason, source, timestamp));
+							progressListener.onKey(key, null, reason);
 							processed++;
 							madeProgress = true;
 							continue;
@@ -183,10 +301,14 @@ public final class NamespaceTranslationEngine {
 						entry.replacedTargetHash = NamespaceInventory.isPresent(existingText) ? Hashing.sha256(existingText) : null;
 						working.put(entry);
 						failures.remove(key);
+						progressListener.onKey(key, translatedText, null);
 						processed++;
 						translated++;
 						madeProgress = true;
 					}
+					progressListener.onCheckpoint(working, failures);
+					progressListener.onProgress(new TranslationProgress(processed, total, translated, failures.size(),
+						cacheHits, overridesResolved, batches, requests, false, null));
 					remaining = missing;
 					if (remaining.isEmpty()) {
 						break;
@@ -196,10 +318,13 @@ public final class NamespaceTranslationEngine {
 					} else {
 						if (consecutiveFailures >= settings.maxRetries) {
 							for (String key : remaining) {
-								failures.put(key, failure(key, "Provider response was missing this key after "
-									+ (settings.maxRetries + 1) + " attempt(s)", source, timestamp));
+								String reason = "Provider response was missing this key after "
+									+ (settings.maxRetries + 1) + " attempt(s)";
+								failures.put(key, failure(key, reason, source, timestamp));
+								progressListener.onKey(key, null, reason);
 								processed++;
 							}
+							progressListener.onCheckpoint(working, failures);
 							remaining.clear();
 							break;
 						}

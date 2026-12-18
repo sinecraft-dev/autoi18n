@@ -319,4 +319,64 @@ class NamespaceTranslationEngineTest {
 		assertEquals(Hashing.sha256("旧机器译文"), refreshed.cache().entries.get("a").replacedTargetHash);
 		assertEquals("新机器译文", refreshed.cache().entries.get("a").translation);
 	}
+
+	@Test
+	void singleItemProviderReportsEveryKeyAndCheckpointsIncrementally() {
+		List<String> requestedKeys = new ArrayList<>();
+		List<String> translatedKeys = new ArrayList<>();
+		int[] checkpoints = {0};
+		dev.sinecraft.autoi18n.core.provider.SingleItemTranslationProvider provider =
+			new dev.sinecraft.autoi18n.core.provider.SingleItemTranslationProvider() {
+				@Override
+				public String typeId() {
+					return "single";
+				}
+
+				@Override
+				public String translateItem(String text, String sourceLocale, String targetLocale,
+						dev.sinecraft.autoi18n.core.CancellationToken cancel) {
+					return "[" + text + "]";
+				}
+
+				@Override
+				public Map<String, String> translateBatch(List<TranslationItem> items, String sourceLocale,
+						String targetLocale, dev.sinecraft.autoi18n.core.CancellationToken cancel) {
+					throw new AssertionError("engine should drive single-item providers key by key");
+				}
+			};
+		Map<String, String> source = new TreeMap<>();
+		source.put("k1", "One");
+		source.put("k2", "Two");
+		source.put("k3", "Three");
+		TranslationProgressListener listener = new TranslationProgressListener() {
+			@Override
+			public void onProgress(TranslationProgress progress) {
+			}
+
+			@Override
+			public void onRequest(List<String> keys) {
+				requestedKeys.addAll(keys);
+			}
+
+			@Override
+			public void onKey(String key, String translation, String failureReason) {
+				if (translation != null) {
+					translatedKeys.add(key);
+				}
+			}
+
+			@Override
+			public void onCheckpoint(CacheFile cache, Map<String, FailureRecord> failures) {
+				checkpoints[0]++;
+			}
+		};
+		NamespaceTranslationResult result = new NamespaceTranslationEngine().translate("alpha", "zh_cn", source,
+			Map.of(), new CacheFile("alpha", "single", "zh_cn"), Map.of(), PROFILE, provider, config(10, 1),
+			new CancellationToken(), listener);
+
+		assertEquals(3, result.translated());
+		assertEquals(List.of("k1", "k2", "k3"), requestedKeys);
+		assertEquals(List.of("k1", "k2", "k3"), translatedKeys);
+		assertTrue(checkpoints[0] >= 3);
+	}
 }

@@ -8,4 +8,8 @@ public interface UiHost {
 	void clipboardSet(String text);
 
 	String translate(LocalizedText text);
+
+	default void openUri(String url) {
+		dev.sinecraft.autoi18n.client.UrlOpener.open(url);
+	}
 }

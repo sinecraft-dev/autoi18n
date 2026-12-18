@@ -17,26 +17,26 @@ Client-side runtime i18n mod for mainstream Minecraft versions and multiple mod 
 ### 功能概览
 
 - **发现缺失 key**：扫描已加载模组的 `assets/<namespace>/lang/*.json`（支持目录根路径与 jar 归档根路径，以 `en_us.json` 为源语言），对当前目标语言计算缺失 key、已有译文与覆盖率；多个模组共享同一 namespace 时合并条目并记录每个 key 所属模组。游戏内置容器（`minecraft`、`java`、`fabricloader`）不参与模组扫描。
-- **目标语言**：默认跟随游戏当前语言，也可固定为任意 locale（如 `zh_cn`、`ja_jp`、`en_us`、`pt_br`），国际化面向所有语言。
+- **目标语言**：始终跟随游戏当前语言（例如游戏为简体中文则目标为 `zh_cn`）。
 - **只补缺失**：默认只翻译缺失 key，不覆盖官方已有译文；可在高级选项中开启“覆盖已有机器翻译”，通过记录被替换目标文本的 hash 识别此前由 AutoI18n 写入的机器译文。
-- **批量翻译**：按可配置批大小合并请求，要求返回 `key -> 译文` 的 JSON 映射；对缺失 key 自动重试，解析失败重试；支持超时、重试次数、退避、请求间隔与取消；网络请求全部在 `autoi18n-worker` 后台线程执行，不阻塞渲染线程。
+- **批量翻译**：按可配置批大小合并请求，要求返回 `key -> 译文` 的 JSON 映射；对缺失 key 自动重试，解析失败重试；支持超时、重试次数、退避、请求间隔与取消；可配置并发命名空间数（`maxConcurrency`，1–50，默认 1），大于 1 时多个命名空间由独立工作线程并行翻译（每个线程使用独立 Provider 实例），可充分利用服务端 QPS/免费额度；网络请求全部在 `autoi18n-worker*` 后台线程执行，不阻塞渲染线程。
 - **占位符与格式保护**：校验译文中 `%s`、`%d`、`%1$s`、`%.2f`、`%%`、`\n` 换行数量、`§a` 等 Minecraft 格式码、`{0}`/`{name}`、`${...}`、`%key%` 与源文一致；校验失败的 key 不写入缓存、不进入资源包，记录为失败并在 UI 报告，游戏继续回退显示英文原文。每类校验规则都可在配置页开关。
 - **本地缓存**：`config/autoi18n/cache/<provider>/<locale>/<namespace>.json` 记录源文本与 SHA-256 hash；源英文变化时自动重新翻译。手动编辑缓存文件后，该条目会被识别为手工译文（`origin: manual`）并优先保留。
 - **覆盖文件与译文编辑**：`config/autoi18n/overrides/<locale>/<namespace>.json` 中人工修订的译文优先于机器缓存，参与运行时资源包构建，并在“导出时加载覆盖文件”开启时合并进导出结果。在 **Namespaces** 页选中命名空间后点击 **编辑译文** 可逐条查看原文并修改或补全译文；点击 **保存并应用** 后立即写入覆盖文件、重建资源包并重载客户端资源，游戏内即时生效。`overrides` 或 `cache` 文件在游戏外被手工修改时，运行时每秒轮询文件指纹并自动应用变更，无需重启游戏。
-- **窗口自适应**：配置页在较小窗口下自动分页（General 设置分页、Providers 字段分页、Namespaces 列表与译文编辑分页、Report 日志分页），所有控件保持在可视区域内且可点击；Provider 说明与密钥提示在字段聚焦时显示于底部状态栏。
+- **窗口自适应**：配置页在较小窗口下自动启用鼠标滚轮滑动（General 设置、Providers 列表与字段、Namespaces 列表与译文编辑、Report 日志均支持滚轮滚动并显示滚动条），所有控件保持在可视区域内且可点击；Provider 说明与密钥提示在字段聚焦时显示于底部状态栏。
 - **运行时注入**：把结果写入 `config/autoi18n/generated/`（`pack.mcmeta` + `assets/<namespace>/lang/<locale>.json`，只包含本模组补充/覆盖的 key）。所有平台通过 `ClientLanguageMixin` 在客户端语言表构建完成时把 `RuntimeTranslations` 解析出的译文合并进新的可变 `Map` 并写回 `ClientLanguage.storage`（原版传入的是不可变 `Map`），`LanguageManagerMixin` 在语言重载后触发外部重载钩子；三个 NeoForge 版本额外使用 `ClientLanguageComponentMixin` 在三参构造器中完成同样的注入并适配其 `componentStorage` 组件语言缓存。Fabric 26.4 还通过 `BuiltInPackSourceMixin` 在 `BuiltInPackSource.loadPacks` 返回后把生成的资源包以必选、`TOP` 位置注入，资源包格式 104（同时写入 `min_format` / `max_format`）。翻译完成或配置变化后调用客户端资源重载，译文立即生效；官方已有译文默认不被覆盖。
 - **聊天翻译**：客户端玩家聊天、服务器系统消息与动作栏提示会通过 `ChatListenerMixin`（26.4 另有 `ChatOverlayMixin`）捕获，自动检测源语言并翻译为当前目标语言；原文保持不变，译文作为额外一行追加在下方（动作栏提示则显示译文覆盖层）。翻译在独立的 `autoi18n-chat` 后台线程执行，带内存缓存、重复消息去重与 500 字符长度限制，可在 **General** 页用“翻译聊天信息”开关启用或关闭（默认开启）。
 - **导出**：`config/autoi18n/exports/<namespace>/<locale>.json` 为 UTF-8 pretty JSON、按 key 排序，合并原目标语言已有译文与 AutoI18n 新增译文；`report.json` 汇总每个 namespace 的 `en_us` key 数、原有译文数、新增机器翻译数、失败 key 数、覆盖率前后对比，并单独列出覆盖率偏低的命名空间与没有 `en_us` 语言文件的模组。可切换“仅导出缺失 key”和“导出时加载覆盖文件”。
 - **配置界面**：原版 `Screen` 承载 + 跨版本自绘控件实现（`ConfigUi` 与各版本 `UiCanvas` 适配器），四个标签页：
-  - **General**：目标语言模式、固定 locale、启动/重载后自动翻译开关、翻译聊天信息开关、覆盖已有机器翻译、批大小、超时、重试、请求间隔、退避、低覆盖率阈值、导出目录、仅导出缺失 key、导出时加载覆盖文件、占位符保护规则。
+  - **General**：启动/重载后自动翻译开关、翻译聊天信息开关、覆盖已有机器翻译、批大小、并发数(1–50)、重试、请求间隔、退避、低覆盖率阈值、导出目录、仅导出缺失 key、导出时加载覆盖文件、超时、占位符保护规则。
   - **Providers**：配置列表（新建/删除/设为当前）、类型切换、各类型字段编辑、密钥密码框掩码显示、测试连接按钮与结果提示。
   - **Namespaces**：命名空间列表（所属模组、key 总数、已有译文、覆盖率、待翻译数、无 `en_us` 提示）、单个翻译、全部翻译、导出、重新扫描、编辑译文（人工编辑保存后实时生效）、翻页。
-  - **Report & Logs**：当前状态与最后错误、配置警告、最近导出报告摘要、失败 key 明细、低覆盖率命名空间、无 `en_us` 语言文件模组提示、扫描警告。
+  - **Report & Logs**：当前状态与最后错误、翻译进行中的实时进度（当前命名空间、已处理/总数、译文/失败/缓存/覆盖/批次/请求计数、当前请求 key）、配置警告、最近导出报告摘要、失败 key 明细、低覆盖率命名空间、无 `en_us` 语言文件模组提示、扫描警告。底部状态栏在翻译时也会实时显示进度摘要。
 - **快捷键**：4 个动作（打开设置、翻译当前缺失、导出、重载生成资源包），默认均不占用按键，可在“控制 → 按键绑定 → AutoI18n”中设置；客户端 tick 事件中处理。
 - **客户端命令**：`/autoi18n translate [namespace|all]`、`/autoi18n export`、`/autoi18n status`、`/autoi18n reload`、`/autoi18n config`。
 - **ModMenu 集成**：四个 Fabric 版本均提供 `modmenu` entrypoint 与 `suggests` 元数据，可从模组菜单打开设置；NeoForge 与 Forge 通过 `IConfigScreenFactory` / `ConfigScreenHandler` / `MinecraftForge.registerConfigScreen` 提供模组列表配置入口；所有平台都可通过快捷键或 `/autoi18n config` 打开设置。
 - **启动行为**：启动后后台扫描并以中性提示显示待翻译 key 数量，不发任何网络请求；在配置中开启“启动后自动翻译”或“资源重载后自动翻译”后自行启用自动翻译。
-- **双语界面**：模组自身 UI 全部经 `LocalizedText` → `Component.translatable` 解析，`assets/autoi18n/lang/en_us.json` 与 `zh_cn.json` 各 235 个 key 完整对齐，占位符一致。
+- **双语界面**：模组自身 UI 全部经 `LocalizedText` → `Component.translatable` 解析，`assets/autoi18n/lang/en_us.json` 与 `zh_cn.json` 各 233 个 key 完整对齐，占位符一致。
 
 ### 支持矩阵
 
@@ -78,13 +78,13 @@ Java 版本随 Minecraft 版本：1.20.1 使用 Java 17，1.21.x 使用 Java 21�
 
 1. 根据你的加载器与 Minecraft 版本选择对应的 `autoi18n-<loader>-<mc版本>-0.1.0.jar` 放入实例 `mods/` 目录；Fabric 版本需要安装 Fabric API，可选安装 ModMenu。
 2. 启动游戏后打开设置：在聊天框输入 `/autoi18n config`；或打开 Mod Menu → 选择 AutoI18n → 点击配置按钮；或进入“选项 → 控制 → 按键绑定 → AutoI18n”为“AutoI18n：打开设置”绑定一个按键（默认不占用按键）。
-3. 在 **Providers** 页配置翻译服务：填写 `baseUrl`、`model` 等字段；密钥可直接填写或写成 `env:环境变量名`（例如 `env:OPENAI_API_KEY`）。点击 **Test Connection** 可发送一条简短示例验证配置。不想申请 Key 时：点 **New** 新建配置，把 **服务类型** 依次切到 **Google 翻译（免费网页接口，无需 Key）**、**Bing 翻译（免费接口，无需 Key）** 或 **MyMemory（免费，无需 Key）**，`baseUrl` 留空即可；访问公开接口需要代理时在 `proxy` 填本机 HTTP 代理（如 `http://127.0.0.1:7890`），然后点 **Set Active** 与 **Save & Apply**。
-4. 在 **General** 页选择目标语言（跟随游戏语言或固定 locale），点击 **Save & Apply**。
+3. 在 **Providers** 页配置翻译服务：**新配置默认已启用免费自动服务 `free_auto`（无需申请任何 Key，Bing 网页翻译优先、失败自动回退 MyMemory）**，直接点 **Test Connection** 验证后即可翻译。想用其他服务时：新建或选择配置，点「服务类型」切换，**「申请 Key / 说明」按钮会在浏览器打开对应服务的申请/文档页面**；密钥可直接填写或写成 `env:环境变量名`（例如 `env:OPENAI_API_KEY`）。不想申请 Key 也可选 **Bing 翻译（免费网页接口）**、**Google 翻译（免费网页接口）** 或 **MyMemory（免费）**，`baseUrl` 留空即可；访问公开接口需要代理时在 `proxy` 填本机 HTTP 代理（如 `http://127.0.0.1:7890`），然后点 **Set Active** 与 **Save & Apply**。
+4. 在 **General** 页确认设置（目标语言始终跟随游戏当前语言），点击 **Save & Apply**。
 5. 在 **Namespaces** 页确认扫描结果，点击单个 namespace 的 **Translate** 或 **Translate All**；后台完成后生成资源包并自动重载，游戏内立即生效。**Stop** 可在当前请求步骤结束后安全取消。
-6. 需要人工润色时：在 **Namespaces** 页选中命名空间，点击 **编辑译文**，在分页列表中直接修改或补全译文（聚焦输入框时底部显示完整原文），点击 **保存并应用** 后立刻生效并保存到 `config/autoi18n/overrides/<locale>/<namespace>.json`；也可以直接编辑该覆盖文件或 `cache` 文件，游戏会在约 1 秒内自动应用修改。
+6. 需要人工润色时：在 **Namespaces** 页选中命名空间，点击 **编辑译文**，在可滚动列表中直接修改或补全译文（聚焦输入框时底部显示完整原文），点击 **保存并应用** 后立刻生效并保存到 `config/autoi18n/overrides/<locale>/<namespace>.json`；也可以直接编辑该覆盖文件或 `cache` 文件，游戏会在约 1 秒内自动应用修改。
 7. 点击 **Export**：在 `config/autoi18n/exports/` 得到 `<namespace>/<locale>.json` 与 `report.json`，人工复核后用对应模组的语言 JSON 提交上游 PR。
 
-### 翻译服务（18 种，含 3 种无需 Key 的免费接口）
+### 翻译服务（19 种，含 4 种无需 Key 的免费接口，默认 `free_auto`）
 
 接口配置不硬编码任何密钥或默认端点，所有 `baseUrl` 均由用户在配置页或 `config/autoi18n/config.json` 中填写；下表为各服务官方公开接口示例，可替换为代理或自建端点。
 
@@ -92,7 +92,8 @@ Java 版本随 Minecraft 版本：1.20.1 使用 Java 17，1.21.x 使用 Java 21�
 | --- | --- | --- | --- | --- |
 | `openai_compatible` | OpenAI 兼容 Chat Completions（OpenAI / DeepSeek / OpenRouter / 硅基流动 / vLLM / LM Studio 等） | `baseUrl`、`model`、`apiKey`（可选）、`temperature`、`extraBodyJson` | 单次批量 JSON 映射 | `https://api.openai.com/v1`、`https://api.deepseek.com/v1`、`https://openrouter.ai/api/v1`、`http://localhost:8000/v1` |
 | `google_free` | Google 翻译免费网页接口（无需 Key） | `baseUrl`（留空默认 `https://translate.googleapis.com`）、`proxy`（可选 HTTP 代理） | 短文本按行合并批量请求，失败时逐条回退 | `https://translate.googleapis.com` |
-| `bing_free` | Bing 翻译免费接口（无需 Key，自动获取临时令牌后批量翻译） | `baseUrl`（默认 `https://api-edge.cognitive.microsofttranslator.com`）、`tokenUrl`（默认 `https://edge.microsoft.com/translate/auth`）、`proxy`（可选） | 单次批量数组 | `https://api-edge.cognitive.microsofttranslator.com` |
+| `free_auto` | **默认**：免费自动（无需 Key，Bing 网页翻译优先，失败/限流自动回退 MyMemory） | `email`（可选，MyMemory 提升额度）、`proxy`（可选） | 逐条请求 + 自动回退 | — |
+| `bing_free` | Bing 翻译免费网页接口（无需 Key，读取翻译页令牌后逐条翻译，国内可直连） | `baseUrl`（默认 `https://cn.bing.com`）、`proxy`（可选） | 逐条表单请求 | `https://cn.bing.com` |
 | `mymemory` | MyMemory 免费接口（无需 Key，可填邮箱提升每日额度） | `baseUrl`（默认 `https://api.mymemory.translated.net`）、`email`（可选）、`proxy`（可选） | 逐条请求 | `https://api.mymemory.translated.net` |
 | `anthropic` | Anthropic Claude Messages API | `baseUrl`、`model`、`apiKey`、`apiVersion`、`maxTokens`、`temperature` | 单次批量 JSON 映射 | `https://api.anthropic.com/v1/messages` |
 | `gemini` | Google Gemini generateContent | `baseUrl`、`model`、`apiKey`、`temperature` | 单次批量 JSON 映射 | `https://generativelanguage.googleapis.com/v1beta`（自动拼接 `/models/<model>:generateContent`） |
@@ -103,7 +104,7 @@ Java 版本随 Minecraft 版本：1.20.1 使用 Java 17，1.21.x 使用 Java 21�
 | `baidu` | 百度翻译通用文本翻译，MD5 签名 | `baseUrl`、`appId`、`appSecret` | 单条文本 + 请求间隔 | `https://fanyi-api.baidu.com/api/trans/vip/translate` |
 | `youdao` | 有道翻译 v3，SHA-256 签名 | `baseUrl`、`appId`（AppKey）、`appSecret` | 单条文本 + 请求间隔 | `https://openapi.youdao.com/api` |
 | `tencent_tmt` | 腾讯云机器翻译 `TextTranslate`，TC3-HMAC-SHA256 签名 | `baseUrl`、`secretId`、`secretKey`、`region`（可选） | 单条文本 + 请求间隔 | `https://tmt.tencentcloudapi.com` |
-| `aliyun_mt` | 阿里云机器翻译 `TranslateGeneral`（2018-10-29），RPC HMAC-SHA1 签名 | `baseUrl`、`accessKeyId`、`accessKeySecret`、`region`（可选） | 单条文本 + 请求间隔 | `https://mt.cn-hangzhou.aliyuncs.com` |
+| `aliyun_mt` | 阿里云机器翻译 `TranslateGeneral`（2018-10-12），RPC HMAC-SHA1 签名 | `baseUrl`、`accessKeyId`、`accessKeySecret`、`region`（可选） | 单条文本 + 请求间隔 | `https://mt.cn-hangzhou.aliyuncs.com` |
 | `volcengine_mt` | 火山引擎机器翻译 `TranslateText`，HMAC-SHA256 Signature V4 | `baseUrl`、`region`、`accessKeyId`、`accessKeySecret` | 单条文本 + 请求间隔 | `https://translate.volcengineapi.com` |
 | `libretranslate` | LibreTranslate / 自建实例 | `baseUrl`、`apiKey`（可选） | 单次批量数组 | `http://localhost:5000` |
 | `ollama` | 本地 Ollama | `baseUrl`、`model`、`apiPath`（默认 `/api/chat`，可设 `/api/generate`）、`apiKey`（可选） | 单次批量 JSON 映射 | `http://localhost:11434` |
@@ -121,8 +122,6 @@ Java 版本随 Minecraft 版本：1.20.1 使用 Java 17，1.21.x 使用 Java 21�
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `schemaVersion` | `1` | 配置结构版本 |
-| `targetLocaleMode` | `FOLLOW_GAME` | `FOLLOW_GAME` 跟随游戏语言；`FIXED` 使用固定 locale |
-| `fixedTargetLocale` | `zh_cn` | 固定目标 locale，支持任意合法 locale |
 | `autoTranslateOnStartup` | `false` | 启动扫描后是否自动开始翻译（默认只扫描提示） |
 | `autoTranslateAfterReload` | `false` | 外部资源重载后是否自动扫描并翻译 |
 | `overwriteExistingMachineTranslations` | `false` | 是否覆盖已有机器翻译（依据被替换目标文本 hash 跟踪） |
@@ -131,7 +130,14 @@ Java 版本随 Minecraft 版本：1.20.1 使用 Java 17，1.21.x 使用 Java 21�
 | `timeoutSeconds` | `45` | 单次请求超时秒数（5–300） |
 | `maxRetries` | `2` | 可重试错误/缺失 key/解析失败的最大重试次数（0–10） |
 | `retryBackoffMs` | `1000` | 重试基础退避毫秒数，指数增长封顶 5 分钟 |
-| `requestDelayMs` | `250` | 相邻请求之间及单条接口逐条调用之间的间隔毫秒数 |
+| `requestDelayMs` | `250` | 全局默认请求间隔（Provider 未单独设置时使用） |
+| `maxConcurrency` | `8` | 全局总并发上限（1–50，受玩家设备性能限制）；最终并发 = min(总并发上限, 当前 Provider 的 `concurrency`) |
+
+每个 Provider 配置还可单独设置：
+| 字段 | 说明 |
+| --- | --- |
+| `concurrency` | 该服务的并发数（1–50），留空使用按服务类型预设的默认值（如 `free_auto`/`bing_free` 默认 2、`mymemory`/`google_free` 默认 1、阿里云/腾讯/火山等默认 8、OpenAI 兼容等默认 4） |
+| `requestDelayMs` | 该服务的请求间隔毫秒数，留空使用类型默认值（免费接口 300–500ms，付费接口 100–200ms） |
 | `activeProvider` | 首个配置名（默认 `openai`） | 当前使用的翻译服务配置 |
 | `providers[]` | 一个 `openai_compatible` 配置 | `name`、`type`、`enabled`、`settings`（各类型字段见配置页） |
 | `exportDirectory` | `config/autoi18n/exports` | 导出目录，相对游戏目录或绝对路径 |
@@ -174,13 +180,13 @@ config/autoi18n/
 .\gradlew.bat :neoforge-26.4:runClient # 在开发环境中启动对应平台的客户端（fabric-1.20.1 / neoforge-1.21.11 / forge-1.20.1 等同理）
 ```
 
-- 71 个 JUnit 5 测试覆盖：语言扫描（目录与 jar 归档根路径）/合并/覆盖率与差集、占位符与格式校验、缓存命中与源文变化失效、手工缓存编辑识别、覆盖文件优先级与非法覆盖、批量 JSON 解析（含代码块包裹与缺失 key）、重试/退避/回退/取消、非可重试错误快速失败、覆盖机器译文跟踪、18 个 Provider 的请求构造与响应解析/签名（Baidu MD5、Youdao v3、Tencent TC3、Aliyun RPC、Volcengine V4、AWS SigV4；Google 免费接口按行批量与前缀回退、Bing 临时令牌获取与 401 刷新、MyMemory 逐条请求与配额错误、每服务 HTTP 代理）、密钥 `env:` 引用与脱敏、真实 localhost HTTP 传输与超时、生成资源包与导出报告、模组语言文件完整性（233 key 对齐且占位符一致）、语言表注入时对不可变 `Map` 的合并处理、覆盖文件的写入/删除与排序、缓存/覆盖文件变更指纹检测、短窗口下 General 设置分页、人工译文保存与实时应用，跨版本 `ConfigUi` 四标签渲染、标签切换与 Done 关闭流程，以及 `/autoi18n config` 打开设置页时延迟到下一客户端 tick 的处理。
+- 78 个 JUnit 5 测试覆盖：语言扫描（目录与 jar 归档根路径）/合并/覆盖率与差集、占位符与格式校验、缓存命中与源文变化失效、手工缓存编辑识别、覆盖文件优先级与非法覆盖、批量 JSON 解析（含代码块包裹与缺失 key）、重试/退避/回退/取消、非可重试错误快速失败、覆盖机器译文跟踪、19 个 Provider 的请求构造与响应解析/签名（Baidu MD5、Youdao v3、Tencent TC3、Aliyun RPC、Volcengine V4、AWS SigV4；Google 免费接口按行批量与前缀回退、Bing 翻译页令牌读取与 401 刷新、MyMemory 逐条请求与配额错误、每服务 HTTP 代理）、密钥 `env:` 引用与脱敏、真实 localhost HTTP 传输与超时、生成资源包与导出报告、模组语言文件完整性（233 key 对齐且占位符一致）、语言表注入时对不可变 `Map` 的合并处理、覆盖文件的写入/删除与排序、缓存/覆盖文件变更指纹检测、短窗口下 General 设置与 Provider 列表滚轮滚动、人工译文保存与实时应用，跨版本 `ConfigUi` 四标签渲染、标签切换与 Done 关闭流程，以及 `/autoi18n config` 打开设置页时延迟到下一客户端 tick 的处理。
 - 游戏内验证：在 Minecraft 26.4 Fabric 开发客户端中验证了生成的资源包被识别、选中且为 required/TOP；重载后 `ja_jp` 覆盖文本即时生效；使用本地 mock OpenAI 服务完成端到端自动翻译（批量请求、缓存写入、语言文件生成、热重载、游戏内语言查询命中机器译文）；自动打开配置页并依次通过真实鼠标事件（SDL 左键）切换 General / Providers / Namespaces / Report & Logs 四个标签页完成构建与渲染。在 Minecraft 26.4 NeoForge 开发客户端中验证了模组扫描（目录内容根 + 语言命名空间识别）、扫描后自动重载、三参 `ClientLanguage` 注入（`ja_jp` 覆盖文本命中）、配置页自动打开与四标签切换。在 Minecraft 1.20.1 Forge 开发客户端中验证了模组扫描（安全 JAR 内容根 + 语言命名空间识别）、扫描后自动重载、`ClientLanguage` 注入（`ja_jp` 覆盖文本命中），以及在开发环境模组加载提示页上打开配置页并依次切换 General / Providers / Namespaces / Report & Logs 四个标签页。
 
 ### 项目结构
 
 ```
-core/                                         纯 Java 17 核心逻辑（扫描、校验、缓存、引擎、资源包构建、导出、Provider SPI 与 18 个 Provider）
+core/                                         纯 Java 17 核心逻辑（扫描、校验、缓存、引擎、资源包构建、导出、Provider SPI 与 19 个 Provider）
 client-common/                                与 Minecraft 无关的客户端运行时、四页 ConfigUi、自绘控件、语言资源（en_us / zh_cn）
 adapters/mc-common/                           1.20.1–26.4 通用的 ClientLanguage / LanguageManager Mixin 与客户端命令注册
 adapters/mc-legacy-a/                         1.20.1 / 1.21.1 的 Screen、UiCanvas、ClientPlatform 适配
@@ -207,17 +213,17 @@ client-common/src/test/                       ConfigUi 与语言文件对齐测�
 - **Batched translation engine**: merges a namespace into batches (configurable size), asks for a JSON `key -> translation` mapping, retries missing keys and parse failures, supports timeout, retry count, exponential backoff, request delay and cancellation. All network work runs on the `autoi18n-worker` background thread.
 - **Placeholder and format protection**: validates that `%s`, `%d`, `%1$s`, `%.2f`, `%%`, `\n` counts, Minecraft formatting codes (`§a`), `{0}`/`{name}`, `${...}` and `%key%` survive translation. Invalid results are never cached or injected, are recorded as failures and shown in the UI while the game falls back to English. Every rule group can be toggled in the settings screen.
 - **Local cache**: `config/autoi18n/cache/<provider>/<locale>/<namespace>.json` stores source text and its SHA-256 hash; changed source text triggers a fresh translation. Entries edited by hand are detected and treated as manual translations (`origin: manual`) that take precedence.
-- **Override files and translation editor**: human revisions in `config/autoi18n/overrides/<locale>/<namespace>.json` win over cached machine output, feed the runtime resource pack and are merged into exports when "Use overrides on export" is enabled. Selecting a namespace in **Namespaces** and pressing **Edit** opens a paged editor showing each key with its source text and current translation; **Save & Apply** writes the override file, rebuilds the runtime pack and reloads client resources so the change applies in game immediately. External edits to `overrides` or `cache` files are detected by a one-second fingerprint watcher and applied automatically while the game is running.
-- **Responsive layout**: on small windows the settings screen paginates automatically (General settings pages, Providers field pages, Namespaces list and editor pages, Report log pages) so every control stays inside the visible area and remains clickable; provider descriptions and field hints appear in the bottom status bar while a field is focused.
+- **Override files and translation editor**: human revisions in `config/autoi18n/overrides/<locale>/<namespace>.json` win over cached machine output, feed the runtime resource pack and are merged into exports when "Use overrides on export" is enabled. Selecting a namespace in **Namespaces** and pressing **Edit** opens a scrollable editor showing each key with its source text and current translation; **Save & Apply** writes the override file, rebuilds the runtime pack and reloads client resources so the change applies in game immediately. External edits to `overrides` or `cache` files are detected by a one-second fingerprint watcher and applied automatically while the game is running.
+- **Responsive layout**: on small windows the settings screen scrolls with the mouse wheel (General settings, Providers list and fields, Namespaces list and editor, Report log, each with a scrollbar) so every control stays inside the visible area and remains clickable; provider descriptions and field hints appear in the bottom status bar while a field is focused.
 - **Runtime injection**: writes `config/autoi18n/generated/pack.mcmeta` and `assets/<namespace>/lang/<locale>.json` containing only entries supplied by AutoI18n. On every platform `ClientLanguageMixin` merges the `RuntimeTranslations` result into a new mutable map and assigns it back to `ClientLanguage.storage` once the client language table is built (vanilla passes an immutable map), and `LanguageManagerMixin` triggers the external-reload hook after language reloads; all three NeoForge builds additionally use `ClientLanguageComponentMixin` to perform the same injection in the three-argument constructor and integrate with the `componentStorage` component language cache. Fabric 26.4 also appends the generated pack as required at `TOP` after `BuiltInPackSource.loadPacks` through `BuiltInPackSourceMixin`, using resource pack format 104 with `min_format`/`max_format`. After translation or configuration changes the client reloads resources so translations apply immediately, while official translations stay untouched by default.
 - **Chat translation**: incoming player chat, server system messages and action bar notices are captured by `ChatListenerMixin` (plus `ChatOverlayMixin` on 26.4), auto-detected and translated into the effective target locale. The original line stays visible and the translation is appended as an extra line below it (action bar translations are shown in the overlay). Translation runs on a dedicated `autoi18n-chat` background thread with an in-memory cache, duplicate suppression and a 500-character limit, and can be toggled with "Translate chat messages" in **General** (enabled by default).
 - **Export**: writes UTF-8 pretty, key-sorted `<namespace>/<locale>.json` files under `config/autoi18n/exports/` merging official target translations with AutoI18n additions, plus `report.json` with per-namespace `en_us` key counts, original translations, added machine translations, failed keys, coverage before/after, low-coverage namespaces and mods without an `en_us` lang file. "Missing keys only" and "Use overrides on export" are selectable.
-- **Vanilla Screen host with cross-version custom widgets** (`ConfigUi` plus per-version `UiCanvas` adapters) and four tabs: **General** (target mode, fixed locale, auto-translate timing, chat translation toggle, overwrite option, batching, timeout, retries, delays, threshold, export options, protection rules), **Providers** (profile list/new/delete/activate, provider type picker, fields with masked secret inputs, Test Connection), **Namespaces** (mod owners, key/translated/coverage/to-translate counts, per-namespace and global translate, export, rescan, translation editor with live apply, paging), **Report & Logs** (status, last error, config warning, last export summary, failed keys, low-coverage namespaces, mods without `en_us`, scan warnings).
+- **Vanilla Screen host with cross-version custom widgets** (`ConfigUi` plus per-version `UiCanvas` adapters) and four tabs: **General** (target mode, fixed locale, auto-translate timing, chat translation toggle, overwrite option, batching, timeout, retries, delays, threshold, export options, protection rules), **Providers** (profile list/new/delete/activate, provider type picker, fields with masked secret inputs, Test Connection), **Namespaces** (mod owners, key/translated/coverage/to-translate counts, per-namespace and global translate, export, rescan, translation editor with live apply), **Report & Logs** (status, last error, live progress while translating: current namespace, processed/total, translated/failed/cache/override/batch/request counts and current request key, config warning, last export summary, failed keys, low-coverage namespaces, mods without `en_us`, scan warnings).
 - **Key bindings**: four actions (open settings, translate missing keys, export, reload generated pack), with no default key assigned, configurable under Controls → Key Binds → AutoI18n and handled on client ticks.
 - **Client commands**: `/autoi18n translate [namespace|all]`, `/autoi18n export`, `/autoi18n status`, `/autoi18n reload`, `/autoi18n config`.
 - **ModMenu integration**: all four Fabric builds ship a `modmenu` entrypoint plus `suggests` metadata; NeoForge and Forge expose their mod-list config entry through `IConfigScreenFactory`, `ConfigScreenHandler` and `MinecraftForge.registerConfigScreen`; every platform also opens settings from key bindings or `/autoi18n config`.
 - **Startup behaviour**: a background scan reports how many keys are ready to translate in a neutral notice; network requests start only when you click translate or enable automatic translation after startup / resource reloads in settings.
-- **Bilingual UI**: every mod UI string resolves through `LocalizedText` → `Component.translatable`; `assets/autoi18n/lang/en_us.json` and `zh_cn.json` contain the same 235 keys with matching placeholders.
+- **Bilingual UI**: every mod UI string resolves through `LocalizedText` → `Component.translatable`; `assets/autoi18n/lang/en_us.json` and `zh_cn.json` contain the same 233 keys with matching placeholders.
 
 ### Support matrix
 
@@ -260,9 +266,9 @@ Java follows the Minecraft version: Java 17 for 1.20.1, Java 21 for 1.21.x and J
 1. Pick the `autoi18n-<loader>-<mc version>-0.1.0.jar` that matches your loader and Minecraft version and put it into the instance `mods/` folder; Fabric builds need Fabric API, and ModMenu is optional.
 2. Open settings after launch: run `/autoi18n config` in chat, open Mod Menu → AutoI18n → Configure, or bind a key to “AutoI18n: Open Settings” under Options → Controls → Key Binds → AutoI18n (no default key assigned).
 3. On **Providers**, configure your translation service: fill `baseUrl`, `model` and related fields. Secrets may be literal values or `env:VARIABLE_NAME` references (e.g. `env:OPENAI_API_KEY`). **Test Connection** sends one short sample. For a keyless setup, press **New**, switch **Provider type** to **Google Translate (free web endpoint, no key)**, **Bing Translator (free endpoint, no key)** or **MyMemory (free, no key)**, leave `baseUrl` empty and, when the public endpoint needs a proxy, set `proxy` to a local HTTP proxy such as `http://127.0.0.1:7890`; then press **Set Active** and **Save & Apply**.
-4. On **General**, choose whether the target locale follows the game or is fixed, then press **Save & Apply**.
+4. On **General**, review the settings (the target locale always follows the game language), then press **Save & Apply**.
 5. On **Namespaces**, review the scan and press **Translate** for one namespace or **Translate All**. When finished, the generated pack is rebuilt and resources reload automatically. **Stop** cancels safely after the current request step.
-6. To polish translations by hand, select a namespace on **Namespaces**, press **Edit**, modify or fill in translations in the paged list (the full source text is shown in the bottom status bar while a field is focused) and press **Save & Apply**: the change is stored in `config/autoi18n/overrides/<locale>/<namespace>.json` and applied live. Editing that override file or a `cache` file directly also takes effect automatically within about one second.
+6. To polish translations by hand, select a namespace on **Namespaces**, press **Edit**, modify or fill in translations in the scrollable list (the full source text is shown in the bottom status bar while a field is focused) and press **Save & Apply**: the change is stored in `config/autoi18n/overrides/<locale>/<namespace>.json` and applied live. Editing that override file or a `cache` file directly also takes effect automatically within about one second.
 7. Press **Export** to produce `config/autoi18n/exports/<namespace>/<locale>.json` and `report.json`, review the drafts and use the language JSON for an upstream pull request.
 
 ### Providers (18 implementations, including 3 keyless free endpoints)
@@ -273,7 +279,8 @@ No endpoint or secret is hardcoded; every `baseUrl` is supplied by you in the se
 | --- | --- | --- | --- | --- |
 | `openai_compatible` | OpenAI-compatible Chat Completions (OpenAI, DeepSeek, OpenRouter, SiliconFlow, vLLM, LM Studio, ...) | `baseUrl`, `model`, `apiKey` (optional), `temperature`, `extraBodyJson` | One batched JSON mapping per request | `https://api.openai.com/v1`, `https://api.deepseek.com/v1`, `https://openrouter.ai/api/v1`, `http://localhost:8000/v1` |
 | `google_free` | Google Translate free web endpoint (no key) | `baseUrl` (default `https://translate.googleapis.com`), `proxy` (optional HTTP proxy) | Short texts joined per line into one request, per-key fallback | `https://translate.googleapis.com` |
-| `bing_free` | Bing Translator free endpoint (no key, short-lived token fetched automatically) | `baseUrl` (default `https://api-edge.cognitive.microsofttranslator.com`), `tokenUrl` (default `https://edge.microsoft.com/translate/auth`), `proxy` (optional) | One batched JSON array per request | `https://api-edge.cognitive.microsofttranslator.com` |
+| `free_auto` | **Default**: Free Auto (no key, Bing web translator first, automatic MyMemory fallback) | `email` (optional, raises MyMemory quota), `proxy` (optional) | One text per request with automatic fallback | — |
+| `bing_free` | Bing Translator free web endpoint (no key, reads the translator page token and translates one text per request; reachable from mainland China) | `baseUrl` (default `https://cn.bing.com`), `proxy` (optional) | One form request per item | `https://cn.bing.com` |
 | `mymemory` | MyMemory free API (no key, optional email raises the daily quota) | `baseUrl` (default `https://api.mymemory.translated.net`), `email` (optional), `proxy` (optional) | One request per key | `https://api.mymemory.translated.net` |
 | `anthropic` | Anthropic Claude Messages | `baseUrl`, `model`, `apiKey`, `apiVersion`, `maxTokens`, `temperature` | One batched JSON mapping per request | `https://api.anthropic.com/v1/messages` |
 | `gemini` | Google Gemini generateContent | `baseUrl`, `model`, `apiKey`, `temperature` | One batched JSON mapping per request | `https://generativelanguage.googleapis.com/v1beta` (appends `/models/<model>:generateContent`) |
@@ -284,7 +291,7 @@ No endpoint or secret is hardcoded; every `baseUrl` is supplied by you in the se
 | `baidu` | Baidu Translate general API with MD5 signature | `baseUrl`, `appId`, `appSecret` | One text per request with request delay | `https://fanyi-api.baidu.com/api/trans/vip/translate` |
 | `youdao` | Youdao Translate v3 with SHA-256 signature | `baseUrl`, `appId` (AppKey), `appSecret` | One text per request with request delay | `https://openapi.youdao.com/api` |
 | `tencent_tmt` | Tencent Cloud TMT `TextTranslate` with TC3-HMAC-SHA256 | `baseUrl`, `secretId`, `secretKey`, `region` (optional) | One text per request with request delay | `https://tmt.tencentcloudapi.com` |
-| `aliyun_mt` | Alibaba Cloud MT `TranslateGeneral` (2018-10-29) with RPC HMAC-SHA1 | `baseUrl`, `accessKeyId`, `accessKeySecret`, `region` (optional) | One text per request with request delay | `https://mt.cn-hangzhou.aliyuncs.com` |
+| `aliyun_mt` | Alibaba Cloud MT `TranslateGeneral` (2018-10-12) with RPC HMAC-SHA1 | `baseUrl`, `accessKeyId`, `accessKeySecret`, `region` (optional) | One text per request with request delay | `https://mt.cn-hangzhou.aliyuncs.com` |
 | `volcengine_mt` | Volcengine MT `TranslateText` with HMAC-SHA256 Signature V4 | `baseUrl`, `region`, `accessKeyId`, `accessKeySecret` | One text per request with request delay | `https://translate.volcengineapi.com` |
 | `libretranslate` | LibreTranslate / self-hosted | `baseUrl`, `apiKey` (optional) | One batched array per request | `http://localhost:5000` |
 | `ollama` | Local Ollama | `baseUrl`, `model`, `apiPath` (default `/api/chat`, or `/api/generate`), `apiKey` (optional) | One batched JSON mapping per request | `http://localhost:11434` |
@@ -297,8 +304,6 @@ Secrets accept literal values or `env:VARIABLE_NAME`. Logs and error messages re
 | Field | Default | Description |
 | --- | --- | --- |
 | `schemaVersion` | `1` | Config schema version |
-| `targetLocaleMode` | `FOLLOW_GAME` | `FOLLOW_GAME` or `FIXED` |
-| `fixedTargetLocale` | `zh_cn` | Locale used in `FIXED` mode; any valid locale works |
 | `autoTranslateOnStartup` | `false` | Start translating automatically after the startup scan (default is scan plus notification only) |
 | `autoTranslateAfterReload` | `false` | Scan and translate after external resource reloads |
 | `overwriteExistingMachineTranslations` | `false` | Refresh translations previously written by AutoI18n, tracked by replaced-target hash |
@@ -307,7 +312,14 @@ Secrets accept literal values or `env:VARIABLE_NAME`. Logs and error messages re
 | `timeoutSeconds` | `45` | Per-request timeout (5–300) |
 | `maxRetries` | `2` | Retries for retryable errors, missing keys and parse failures (0–10) |
 | `retryBackoffMs` | `1000` | Base retry backoff in milliseconds, exponential up to 5 minutes |
-| `requestDelayMs` | `250` | Delay between requests and between per-text calls |
+| `requestDelayMs` | `250` | Global default request delay (used when a Provider has no value) |
+| `maxConcurrency` | `8` | Global total concurrency cap (1–50, limited by the player's device); effective concurrency = min(global cap, current Provider `concurrency`) |
+
+Each Provider profile also has:
+| Field | Description |
+| --- | --- |
+| `concurrency` | Per-provider concurrency (1–50); blank uses the type default (`free_auto`/`bing_free` 2, `mymemory`/`google_free` 1, Aliyun/Tencent/Volcengine 8, OpenAI-compatible 4, ...) |
+| `requestDelayMs` | Per-provider request delay; blank uses the type default (free 300–500ms, paid 100–200ms) |
 | `activeProvider` | first profile (`openai`) | Selected provider profile |
 | `providers[]` | one `openai_compatible` profile | `name`, `type`, `enabled`, `settings` |
 | `exportDirectory` | `config/autoi18n/exports` | Export folder relative to the game directory or absolute |
@@ -349,13 +361,13 @@ The project is a single Gradle 9.8.2 multi-module build with the Gradle Wrapper 
 .\gradlew.bat :neoforge-26.4:runClient # launch that platform's development client (same for fabric-1.20.1, neoforge-1.21.11, forge-1.20.1, ...)
 ```
 
-- 71 JUnit 5 tests cover language scanning (directory and jar archive roots)/merging/coverage/diff, placeholder validation, cache hits and source-change invalidation, manual cache-edit detection, override precedence and invalid overrides, batched JSON parsing (fenced output, partial mappings), retry/backoff/fallback/cancel, fail-fast non-retryable errors, overwritten machine translation tracking, request construction/response parsing/signing for all 18 providers (Baidu MD5, Youdao v3, Tencent TC3, Aliyun RPC, Volcengine V4, AWS SigV4; Google free line batching and fallback, Bing token fetch and 401 refresh, MyMemory per-key requests and quota errors, per-provider HTTP proxy), `env:` secret resolution and redaction, real localhost HTTP transport with timeout, generated resource pack and export report, mod language file parity (233 aligned keys with matching placeholders), merging into the immutable language map during injection, sorted override file writing/removal, cache/override change fingerprinting, General settings pagination in a short window, manual translation saving with live application, the cross-version `ConfigUi` four-tab rendering, tab switching and Done close flow, and deferring the settings screen opened by `/autoi18n config` to the next client tick.
+- 78 JUnit 5 tests cover language scanning (directory and jar archive roots)/merging/coverage/diff, placeholder validation, cache hits and source-change invalidation, manual cache-edit detection, override precedence and invalid overrides, batched JSON parsing (fenced output, partial mappings), retry/backoff/fallback/cancel, fail-fast non-retryable errors, overwritten machine translation tracking, request construction/response parsing/signing for all 19 providers (Baidu MD5, Youdao v3, Tencent TC3, Aliyun RPC, Volcengine V4, AWS SigV4; Google free line batching and fallback, Bing translator page token fetch and 401 refresh, MyMemory per-key requests and quota errors, per-provider HTTP proxy), `env:` secret resolution and redaction, real localhost HTTP transport with timeout, generated resource pack and export report, mod language file parity (233 aligned keys with matching placeholders), merging into the immutable language map during injection, sorted override file writing/removal, cache/override change fingerprinting, mouse-wheel scrolling of General settings and the Provider list in a short window, manual translation saving with live application, the cross-version `ConfigUi` four-tab rendering, tab switching and Done close flow, and deferring the settings screen opened by `/autoi18n config` to the next client tick.
 - Verified in a Minecraft 26.4 Fabric development client: the generated pack is discovered, selected and reported as required/TOP; a reload makes an override visible immediately in `ja_jp`; an end-to-end run against a local mock OpenAI-compatible server performed batched translation, wrote caches and language files, hot-reloaded resources and resolved the machine translation in-game; the settings screen opened and cycled through General / Providers / Namespaces / Report & Logs using real mouse events (SDL left button). In a Minecraft 26.4 NeoForge development client the run verified mod scanning across content roots and language namespaces, the reload after scanning, the three-argument `ClientLanguage` injection (resolving an override in `ja_jp`), and the settings screen opening and cycling all four tabs. In a Minecraft 1.20.1 Forge development client the run verified mod scanning across secure jar content roots and language namespaces, the reload after scanning, `ClientLanguage` injection (resolving an override in `ja_jp`), and the settings screen opening over the development-environment mod loading notice and cycling through General / Providers / Namespaces / Report & Logs.
 
 ### Project layout
 
 ```
-core/                                         pure Java 17 core (scanner, validation, cache, engine, pack builder, exporter, provider SPI and 18 providers)
+core/                                         pure Java 17 core (scanner, validation, cache, engine, pack builder, exporter, provider SPI and 19 providers)
 client-common/                                Minecraft-independent client runtime, four-tab ConfigUi, custom widgets, language resources (en_us / zh_cn)
 adapters/mc-common/                           shared 1.20.1–26.4 ClientLanguage / LanguageManager mixins and client command registration
 adapters/mc-legacy-a/                         1.20.1 / 1.21.1 Screen, UiCanvas and ClientPlatform adapter

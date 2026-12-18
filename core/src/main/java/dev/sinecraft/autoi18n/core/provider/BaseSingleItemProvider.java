@@ -12,13 +12,19 @@ import java.util.Map;
  * Base class for vendor APIs that only accept a single text per request. Items in a batch are
  * still processed in one engine job, with requestDelayMs applied between HTTP calls.
  */
-public abstract class BaseSingleItemProvider extends BaseProvider {
+public abstract class BaseSingleItemProvider extends BaseProvider implements SingleItemTranslationProvider {
 	protected BaseSingleItemProvider(String typeId, ProviderProfile profile, ProviderContext context) {
 		super(typeId, profile, context);
 	}
 
 	protected abstract String translateOne(String text, String sourceLocale, String targetLocale,
 			CancellationToken cancel) throws ProviderException;
+
+	@Override
+	public String translateItem(String text, String sourceLocale, String targetLocale, CancellationToken cancel)
+			throws ProviderException {
+		return translateOne(text, sourceLocale, targetLocale, cancel);
+	}
 
 	@Override
 	public Map<String, String> translateBatch(List<TranslationItem> items, String sourceLocale, String targetLocale,

@@ -14,8 +14,10 @@ import dev.sinecraft.autoi18n.core.ModSummary;
 import dev.sinecraft.autoi18n.core.NamespaceInventory;
 import dev.sinecraft.autoi18n.core.PlaceholderValidator;
 import dev.sinecraft.autoi18n.core.ProviderProfile;
+import dev.sinecraft.autoi18n.core.TranslationProgress;
 import dev.sinecraft.autoi18n.core.ValidationResult;
 import dev.sinecraft.autoi18n.core.provider.ProviderDescriptor;
+import dev.sinecraft.autoi18n.core.provider.ProviderRateLimits;
 import dev.sinecraft.autoi18n.core.provider.ProviderRegistry;
 
 import java.util.ArrayList;
@@ -50,7 +52,8 @@ public final class ConfigUi {
 		RETRIES("autoi18n.field.max_retries"),
 		DELAY("autoi18n.field.request_delay_ms"),
 		BACKOFF("autoi18n.field.retry_backoff_ms"),
-		LOW_COVERAGE("autoi18n.field.low_coverage_percent");
+		LOW_COVERAGE("autoi18n.field.low_coverage_percent"),
+		TOTAL_CONCURRENCY("autoi18n.field.total_concurrency");
 
 		private final String labelKey;
 
@@ -100,8 +103,6 @@ public final class ConfigUi {
 	private final List<UiButton> generalButtons = new ArrayList<>();
 	private final List<UiTextField> generalFields = new ArrayList<>();
 	private final List<LabelEntry> generalLabels = new ArrayList<>();
-	private UiButton targetModeButton;
-	private UiTextField fixedLocaleField;
 	private UiTextField batchSizeField;
 	private UiTextField timeoutField;
 	private UiTextField retriesField;
@@ -109,33 +110,41 @@ public final class ConfigUi {
 	private UiTextField backoffField;
 	private UiTextField lowCoverageField;
 	private UiTextField exportDirectoryField;
-	private int generalPage;
-	private int generalPageCount = 1;
+	private UiTextField totalConcurrencyField;
+	private int generalScroll;
 	private int generalRowsPerPage = 11;
-	private String generalPageText = "";
-	private int generalPageTextX;
-	private int generalPageTextY;
+
+	private static final int GENERAL_TOTAL_ROWS = 11;
 
 	private final List<UiButton> profileButtons = new ArrayList<>();
 	private final List<UiButton> providerActionButtons = new ArrayList<>();
 	private final List<UiTextField> providerFieldsUi = new ArrayList<>();
 	private final List<LabelEntry> providerLabels = new ArrayList<>();
 	private int providerIndex;
-	private int providerPage;
-	private int providerRowsPerPage = 1;
-	private int providerPageCount = 1;
+	private int providerScroll;
+	private int providerScrollAnchor = -1;
+	private int providerVisibleRows = 1;
+	private int providerListX1;
+	private int providerListX2;
+	private int providerListY1;
+	private int providerListY2;
+	private boolean providerListScrollable;
 	private UiTextField providerNameField;
 	private UiButton providerTypeButton;
 	private UiButton providerTestButton;
+	private UiButton providerHelpButton;
 	private final List<ProviderFieldBinding> providerFieldBindings = new ArrayList<>();
 	private ProviderTestResult providerTestResult;
 	private String providerTestProfileName = "";
 	private int providerTestY;
-	private int providerFieldPage;
-	private int providerFieldPageCount = 1;
+	private int providerFieldScroll;
 	private int providerFieldRowsPerPage = 1;
-	private String providerFieldPageText = "";
-	private int providerFieldPageTextY;
+	private boolean providerFieldScrollable;
+	private int providerFieldsX1;
+	private int providerFieldsX2;
+	private int providerFieldsY1;
+	private int providerFieldsY2;
+	private boolean providerTesting;
 	private boolean providerUnknownType;
 
 	private final List<UiButton> namespaceButtons = new ArrayList<>();
@@ -143,25 +152,28 @@ public final class ConfigUi {
 	private final List<LabelEntry> namespaceLabels = new ArrayList<>();
 	private LanguageInventory shownInventory = LanguageInventory.empty();
 	private String selectedNamespace;
-	private int namespacePage;
-	private int namespacePageCount = 1;
+	private int namespaceScroll;
+	private int namespaceScrollAnchor = -1;
+	private int namespaceVisibleRows = 1;
+	private boolean namespaceListScrollable;
 	private UiButton namespaceTranslateAllButton;
 	private UiButton namespaceExportButton;
 	private UiButton namespaceRescanButton;
-	private UiButton namespacePrevButton;
-	private UiButton namespaceNextButton;
 	private UiButton namespaceEditButton;
 	private int namespaceRowsTop;
 	private int namespaceListBottom;
 	private boolean namespaceWarning;
+	private String namespaceWarningText = "";
 
 	private boolean namespaceEditorOpen;
 	private String editorNamespace = "";
 	private String editorLocale = "";
-	private int editorPage;
-	private int editorPageCount = 1;
+	private int editorScroll;
 	private int editorRowsPerPage = 1;
 	private int editorKeyLabelWidth;
+	private int editorRowsTop;
+	private int editorRowsBottom;
+	private boolean editorScrollable;
 	private final List<String> editorKeys = new ArrayList<>();
 	private final List<EditorBinding> editorBindings = new ArrayList<>();
 	private final List<UiButton> editorButtons = new ArrayList<>();
@@ -170,19 +182,15 @@ public final class ConfigUi {
 	private Map<String, String> editorBaseValues = new TreeMap<>();
 	private Map<String, String> editorOriginalOverrides = new TreeMap<>();
 	private String editorHeaderText = "";
-	private String editorPageText = "";
-	private int editorPageTextX;
-	private int editorPageTextY;
 
 	private final List<UiButton> reportButtons = new ArrayList<>();
 	private final List<StyledLine> reportRaw = new ArrayList<>();
 	private final List<StyledLine> reportVisual = new ArrayList<>();
 	private int reportRevision = -1;
 	private int reportVisualWidth = -1;
-	private int reportPage;
-	private int reportPageCount = 1;
-	private UiButton reportPrevButton;
-	private UiButton reportNextButton;
+	private int reportScroll;
+	private int reportVisibleLines = 1;
+	private boolean reportScrollable;
 
 	private UiTextField focusedField;
 	private boolean built;
@@ -226,12 +234,32 @@ public final class ConfigUi {
 		return tab;
 	}
 
-	int generalPageNumber() {
-		return generalPage;
+	int generalScrollTop() {
+		return generalScroll;
 	}
 
-	int generalPageCountTotal() {
-		return generalPageCount;
+	int generalScrollMax() {
+		return Math.max(0, GENERAL_TOTAL_ROWS - generalRowsPerPage);
+	}
+
+	int namespaceScrollTop() {
+		return namespaceScroll;
+	}
+
+	int namespaceScrollMax() {
+		return Math.max(0, shownInventory.namespaces().size() - namespaceVisibleRows);
+	}
+
+	int providerFieldScrollTop() {
+		return providerFieldScroll;
+	}
+
+	int providerScrollTop() {
+		return providerScroll;
+	}
+
+	int providerScrollMax() {
+		return Math.max(0, draft.providers.size() - providerVisibleRows);
 	}
 
 	public int[] tabCenterForSmoke(int index) {
@@ -311,8 +339,6 @@ public final class ConfigUi {
 		reloadButton = null;
 		stopButton = null;
 		doneButton = null;
-		targetModeButton = null;
-		fixedLocaleField = null;
 		batchSizeField = null;
 		timeoutField = null;
 		retriesField = null;
@@ -320,21 +346,19 @@ public final class ConfigUi {
 		backoffField = null;
 		lowCoverageField = null;
 		exportDirectoryField = null;
+		totalConcurrencyField = null;
 		providerNameField = null;
 		providerTypeButton = null;
 		providerTestButton = null;
+		providerHelpButton = null;
 		providerUnknownType = false;
 		namespaceTranslateAllButton = null;
 		namespaceExportButton = null;
 		namespaceRescanButton = null;
-		namespacePrevButton = null;
-		namespaceNextButton = null;
 		namespaceEditButton = null;
 		editorBindings.clear();
 		editorButtons.clear();
 		editorLabels.clear();
-		reportPrevButton = null;
-		reportNextButton = null;
 		focusedField = null;
 	}
 
@@ -540,16 +564,6 @@ public final class ConfigUi {
 		}
 		// Only the fields on the current page exist while the General tab is paginated;
 		// fields from earlier pages have already been written into the draft.
-		if (fixedLocaleField != null && draft.targetLocaleMode == AutoI18nConfig.TargetLocaleMode.FIXED) {
-			String locale = LocaleUtil.normalize(fixedLocaleField.getValue());
-			if (!LocaleUtil.isValidLocale(locale)) {
-				if (reportErrors) {
-					localError = tr("autoi18n.error.invalid_locale");
-				}
-				return false;
-			}
-			draft.fixedTargetLocale = locale;
-		}
 		if (batchSizeField != null) {
 			if (!checkRange(reportErrors, GeneralField.BATCH, batchSizeField.getValue(), 1, 100)) {
 				return false;
@@ -596,6 +610,12 @@ public final class ConfigUi {
 			}
 			draft.exportDirectory = exportDirectory;
 		}
+		if (totalConcurrencyField != null) {
+			if (!checkRange(reportErrors, GeneralField.TOTAL_CONCURRENCY, totalConcurrencyField.getValue(), 1, 50)) {
+				return false;
+			}
+			draft.maxConcurrency = Integer.parseInt(totalConcurrencyField.getValue().trim());
+		}
 		return true;
 	}
 
@@ -631,7 +651,7 @@ public final class ConfigUi {
 		int labelWidth = Math.max(78, Math.min(150, columnWidth / 3));
 		int valueWidth = columnWidth - labelWidth;
 		int step = 22;
-		int totalRows = 12;
+		int totalRows = GENERAL_TOTAL_ROWS;
 		int available = Math.max(step, contentBottom - contentTop);
 		int rowsPerPage;
 		if (available >= totalRows * step + 2) {
@@ -641,33 +661,13 @@ public final class ConfigUi {
 			rowsPerPage = Math.max(1, usable / step);
 		}
 		generalRowsPerPage = rowsPerPage;
-		generalPageCount = Math.max(1, (totalRows + rowsPerPage - 1) / rowsPerPage);
-		generalPage = Math.max(0, Math.min(generalPage, generalPageCount - 1));
-		int pageStart = generalPage * rowsPerPage;
+		generalScroll = Math.max(0, Math.min(generalScroll, Math.max(0, totalRows - rowsPerPage)));
+		int pageStart = generalScroll;
 		int pageEnd = Math.min(totalRows, pageStart + rowsPerPage);
 		int baseY = contentTop + 2;
 		for (int row = pageStart; row < pageEnd; row++) {
 			int y = baseY + (row - pageStart) * step;
-			switch (row) {
-				case 0 -> {
-					targetModeButton = addButton(generalButtons, left, y, columnWidth, 20,
-						() -> tr("autoi18n.option.target_mode") + ": " + tr(draft.targetLocaleMode == AutoI18nConfig.TargetLocaleMode.FIXED
-							? "autoi18n.option.target_mode.fixed" : "autoi18n.option.target_mode.follow_game"),
-						() -> {
-							draft.targetLocaleMode = draft.targetLocaleMode == AutoI18nConfig.TargetLocaleMode.FIXED
-								? AutoI18nConfig.TargetLocaleMode.FOLLOW_GAME : AutoI18nConfig.TargetLocaleMode.FIXED;
-							if (fixedLocaleField != null) {
-								fixedLocaleField.setEditable(draft.targetLocaleMode == AutoI18nConfig.TargetLocaleMode.FIXED);
-							}
-						},
-						() -> tr("autoi18n.general.effective_target", draft.effectiveTargetLocale(AutoI18nRuntime.gameLocaleForDisplay()),
-							AutoI18nRuntime.gameLocaleForDisplay()));
-					addLabel(generalLabels, tr("autoi18n.field.fixed_locale"), rightX, y + 6, COLOR_GRAY);
-					fixedLocaleField = new UiTextField(rightX + labelWidth, y, valueWidth, 20, 64, false, "zh_cn / ja_jp / en_us");
-					fixedLocaleField.setValue(draft.fixedTargetLocale);
-					fixedLocaleField.setEditable(draft.targetLocaleMode == AutoI18nConfig.TargetLocaleMode.FIXED);
-					generalFields.add(fixedLocaleField);
-				}
+			switch (row + 1) {
 				case 1 -> {
 					addToggle(left, y, columnWidth, "autoi18n.option.auto_startup", () -> draft.autoTranslateOnStartup,
 						v -> draft.autoTranslateOnStartup = v);
@@ -726,34 +726,16 @@ public final class ConfigUi {
 					addToggle(rightX, y, columnWidth, "autoi18n.protection.percent_placeholders", () -> draft.protection.checkPercentPlaceholders,
 						v -> draft.protection.checkPercentPlaceholders = v);
 				}
-				case 11 -> addToggle(left, y, columnWidth, "autoi18n.option.translate_chat", () -> draft.translateChatMessages,
-					v -> draft.translateChatMessages = v);
+				case 11 -> {
+					addToggle(left, y, columnWidth, "autoi18n.option.translate_chat", () -> draft.translateChatMessages,
+						v -> draft.translateChatMessages = v);
+					addLabel(generalLabels, tr("autoi18n.field.total_concurrency"), rightX, y + 6, COLOR_GRAY);
+					totalConcurrencyField = addNumericField(generalFields, rightX + labelWidth, y, valueWidth,
+						draft.maxConcurrency);
+				}
 				default -> {
 				}
 			}
-		}
-		if (generalPageCount > 1) {
-			int pagerY = contentBottom - 20;
-			int pagerWidth = 86;
-			UiButton prev = addButton(generalButtons, left, pagerY, pagerWidth, 20, () -> tr("autoi18n.button.prev"), () -> {
-				if (applyGeneral(true) && generalPage > 0) {
-					generalPage--;
-					rebuild();
-				}
-			});
-			prev.active = generalPage > 0;
-			UiButton next = addButton(generalButtons, left + contentWidth - pagerWidth, pagerY, pagerWidth, 20,
-				() -> tr("autoi18n.button.next"), () -> {
-					if (applyGeneral(true) && generalPage + 1 < generalPageCount) {
-						generalPage++;
-						rebuild();
-					}
-				});
-			next.active = generalPage + 1 < generalPageCount;
-			generalPageText = tr("autoi18n.page.indicator", generalPage + 1, generalPageCount);
-			generalPageTextY = pagerY + 6;
-		} else {
-			generalPageText = "";
 		}
 	}
 
@@ -781,10 +763,20 @@ public final class ConfigUi {
 		for (UiTextField field : generalFields) {
 			field.render(canvas);
 		}
-		if (!generalPageText.isEmpty()) {
-			int textWidth = canvas.textWidth(generalPageText);
-			canvas.text(generalPageText, left + (contentWidth - textWidth) / 2, generalPageTextY, COLOR_DIM, false);
+		renderScrollbar(canvas, left + contentWidth - 2, contentTop + 2,
+			contentTop + 2 + generalRowsPerPage * 22, generalScroll, generalScrollMax(), GENERAL_TOTAL_ROWS);
+	}
+
+	private static void renderScrollbar(UiCanvas canvas, int x, int top, int bottom, int scroll, int maxScroll, int total) {
+		int trackHeight = bottom - top;
+		if (total <= 0 || maxScroll <= 0 || trackHeight <= 12) {
+			return;
 		}
+		int visible = Math.max(1, total - maxScroll);
+		int thumbHeight = Math.max(12, trackHeight * visible / total);
+		int thumbY = top + (trackHeight - thumbHeight) * scroll / Math.max(1, maxScroll);
+		canvas.fill(x, top, x + 2, bottom, 0x553E4754);
+		canvas.fill(x, thumbY, x + 2, thumbY + thumbHeight, 0xFF66E0FF);
 	}
 
 	// ------------------------------------------------------------- providers
@@ -821,45 +813,30 @@ public final class ConfigUi {
 
 		addLabel(providerLabels, tr("autoi18n.providers.profiles"), left, top + 1, COLOR_GOLD);
 		int listTop = top + 13;
-		int reserved = 52 + 18;
-		int maxRows = Math.max(1, (bottom - reserved - listTop) / 22);
-		providerRowsPerPage = maxRows;
-		providerPageCount = Math.max(1, (draft.providers.size() + maxRows - 1) / maxRows);
+		int listBottom = bottom - 52;
+		int visibleRows = Math.max(1, (listBottom - listTop) / 22);
+		providerVisibleRows = visibleRows;
+		providerListScrollable = draft.providers.size() > visibleRows;
 		if (draft.providers.isEmpty()) {
 			providerIndex = -1;
-			providerPage = 0;
+			providerScroll = 0;
 		} else {
 			providerIndex = Math.max(0, Math.min(providerIndex, draft.providers.size() - 1));
 		}
-		int maxPage = Math.max(0, providerPageCount - 1);
-		providerPage = Math.max(0, Math.min(providerPage, maxPage));
-		if (providerIndex >= 0) {
-			int start = providerPage * maxRows;
-			if (providerIndex < start || providerIndex >= start + maxRows) {
-				providerPage = providerIndex / maxRows;
+		int maxScroll = Math.max(0, draft.providers.size() - visibleRows);
+		providerScroll = Math.max(0, Math.min(providerScroll, maxScroll));
+		if (providerIndex >= 0 && providerIndex != providerScrollAnchor) {
+			if (providerIndex < providerScroll || providerIndex >= providerScroll + visibleRows) {
+				providerScroll = Math.max(0, Math.min(providerIndex, maxScroll));
 			}
 		}
-		int listBottom = bottom - 52;
-		if (providerPageCount > 1) {
-			int pageY = listBottom - 18;
-			int half = (listWidth - 4) / 2;
-			UiButton prev = addButton(profileButtons, left, pageY, half, 18, () -> tr("autoi18n.button.prev"), () -> {
-				if (applyCurrentTab(true) && providerPage > 0) {
-					providerPage--;
-					rebuild();
-				}
-			});
-			UiButton next = addButton(profileButtons, left + half + 4, pageY, half, 18, () -> tr("autoi18n.button.next"), () -> {
-				if (applyCurrentTab(true) && providerPage + 1 < providerPageCount) {
-					providerPage++;
-					rebuild();
-				}
-			});
-			next.active = providerPage + 1 < providerPageCount;
-			prev.active = providerPage > 0;
-		}
-		int start = Math.max(0, providerPage) * maxRows;
-		int end = Math.min(draft.providers.size(), start + maxRows);
+		providerScrollAnchor = providerIndex;
+		providerListX1 = left;
+		providerListX2 = left + listWidth;
+		providerListY1 = listTop;
+		providerListY2 = listTop + visibleRows * 22;
+		int start = providerScroll;
+		int end = Math.min(draft.providers.size(), start + visibleRows);
 		for (int index = start; index < end; index++) {
 			ProviderProfile profile = draft.providers.get(index);
 			final int targetIndex = index;
@@ -873,7 +850,7 @@ public final class ConfigUi {
 						providerTestResult = null;
 						localError = "";
 						providerIndex = targetIndex;
-						providerFieldPage = 0;
+						providerFieldScroll = 0;
 						rebuild();
 					}
 				});
@@ -917,7 +894,6 @@ public final class ConfigUi {
 			});
 		y += 24;
 		providerTestY = bottom - 20;
-		providerFieldPageText = "";
 
 		if (descriptor == null) {
 			providerUnknownType = true;
@@ -928,18 +904,15 @@ public final class ConfigUi {
 		int fieldsTop = y;
 		int usableHeight = Math.max(22, providerTestY - 4 - fieldsTop);
 		int rows = Math.max(1, usableHeight / 22);
-		int pageCount = Math.max(1, (fields.size() + rows - 1) / rows);
-		if (pageCount > 1) {
-			int reduced = Math.max(1, (usableHeight - 12) / 22);
-			if (reduced != rows) {
-				rows = reduced;
-				pageCount = Math.max(1, (fields.size() + rows - 1) / rows);
-			}
-		}
 		providerFieldRowsPerPage = rows;
-		providerFieldPageCount = pageCount;
-		providerFieldPage = Math.max(0, Math.min(providerFieldPage, pageCount - 1));
-		int startField = providerFieldPage * rows;
+		int maxFieldsScroll = Math.max(0, fields.size() - rows);
+		providerFieldScroll = Math.max(0, Math.min(providerFieldScroll, maxFieldsScroll));
+		providerFieldScrollable = maxFieldsScroll > 0;
+		providerFieldsX1 = rightX;
+		providerFieldsX2 = rightX + rightWidth;
+		providerFieldsY1 = fieldsTop;
+		providerFieldsY2 = providerTestY - 4;
+		int startField = providerFieldScroll;
 		int endField = Math.min(fields.size(), startField + rows);
 		for (int index = startField; index < endField; index++) {
 			ProviderDescriptor.FieldSpec field = fields.get(index);
@@ -952,41 +925,63 @@ public final class ConfigUi {
 				default -> 512;
 			};
 			UiTextField box = new UiTextField(fieldX, rowY, fieldWidth, 20, maxLength, field.secret(), tr(field.hintKey()));
-			box.setValue(profile.setting(field.key()));
+			String initialValue = profile.setting(field.key());
+			if (initialValue.isBlank() && "concurrency".equals(field.key())) {
+				initialValue = Integer.toString(ProviderRateLimits.defaultConcurrency(profile.type));
+			} else if (initialValue.isBlank() && "requestDelayMs".equals(field.key())) {
+				initialValue = Long.toString(ProviderRateLimits.defaultRequestDelayMs(profile.type));
+			}
+			box.setValue(initialValue);
 			providerFieldsUi.add(box);
 			providerFieldBindings.add(new ProviderFieldBinding(field, box));
 		}
-		if (pageCount > 1) {
-			int navWidth = 58;
-			int testWidth = Math.max(90, rightWidth - (navWidth + 4) * 2);
-			providerTestButton = addButton(providerActionButtons, rightX, providerTestY, testWidth, 20,
-				() -> tr("autoi18n.button.test_connection"), this::testProviderConnection,
-				() -> tr("autoi18n.provider.editor_hint"));
-			UiButton prev = addButton(providerActionButtons, rightX + testWidth + 4, providerTestY, navWidth, 20,
-				() -> tr("autoi18n.button.prev"), () -> {
-					applyProviderEditor();
-					if (providerFieldPage > 0) {
-						providerFieldPage--;
-						rebuild();
-					}
-				});
-			prev.active = providerFieldPage > 0;
-			UiButton next = addButton(providerActionButtons, rightX + testWidth + 4 + navWidth + 4, providerTestY,
-				rightWidth - testWidth - 8 - navWidth, 20, () -> tr("autoi18n.button.next"), () -> {
-					applyProviderEditor();
-					if (providerFieldPage + 1 < providerFieldPageCount) {
-						providerFieldPage++;
-						rebuild();
-					}
-				});
-			next.active = providerFieldPage + 1 < pageCount;
-			providerFieldPageText = tr("autoi18n.page.indicator", providerFieldPage + 1, pageCount);
-			providerFieldPageTextY = providerTestY - 13;
-		} else {
-			providerTestButton = addButton(providerActionButtons, rightX, providerTestY, Math.min(170, rightWidth), 20,
-				() -> tr("autoi18n.button.test_connection"), this::testProviderConnection,
-				() -> tr("autoi18n.provider.editor_hint"));
+		int helpWidth = Math.min(150, rightWidth / 2);
+		int testWidth = Math.min(170, rightWidth - helpWidth - 4);
+		providerHelpButton = addButton(providerActionButtons, rightX, providerTestY, helpWidth, 20,
+			() -> tr("autoi18n.button.provider_help"), this::openProviderHelp,
+			() -> providerHelpUrl(draft.providers.get(providerIndex).type));
+		providerTestButton = addButton(providerActionButtons, rightX + helpWidth + 4, providerTestY, testWidth, 20,
+			() -> tr("autoi18n.button.test_connection"), this::testProviderConnection,
+			() -> tr("autoi18n.provider.editor_hint"));
+	}
+
+	private void openProviderHelp() {
+		if (providerIndex < 0 || providerIndex >= draft.providers.size()) {
+			return;
 		}
+		String url = providerHelpUrl(draft.providers.get(providerIndex).type);
+		if (url.isEmpty()) {
+			return;
+		}
+		host.openUri(url);
+		setNotice(tr("autoi18n.notice.provider_help_opened", url));
+	}
+
+	private static String providerHelpUrl(String type) {
+		if (type == null) {
+			return "";
+		}
+		return switch (type) {
+			case "free_auto" -> "https://github.com/sinecraft-dev/autoi18n#翻译服务";
+			case "bing_free" -> "https://www.bing.com/translator";
+			case "google_free" -> "https://translate.google.com/";
+			case "mymemory" -> "https://mymemory.translated.net/doc/spec.php";
+			case "openai_compatible" -> "https://platform.deepseek.com/api_keys";
+			case "anthropic" -> "https://console.anthropic.com/settings/keys";
+			case "gemini" -> "https://aistudio.google.com/apikey";
+			case "deepl" -> "https://www.deepl.com/your-account/keys";
+			case "google_v2" -> "https://console.cloud.google.com/apis/credentials";
+			case "azure_translator" -> "https://portal.azure.com/";
+			case "baidu" -> "https://fanyi-api.baidu.com/chooseaccount";
+			case "youdao" -> "https://ai.youdao.com/console/#/service-singleton/text-translation";
+			case "tencent_tmt" -> "https://console.cloud.tencent.com/tmt";
+			case "aliyun_mt" -> "https://mt.console.aliyun.com/";
+			case "volcengine_mt" -> "https://console.volcengine.com/translate";
+			case "aws_translate" -> "https://console.aws.amazon.com/translate/home";
+			case "libretranslate" -> "https://github.com/LibreTranslate/LibreTranslate";
+			case "ollama" -> "https://ollama.com/download";
+			default -> "";
+		};
 	}
 
 	private void renderProviders(UiCanvas canvas) {
@@ -994,10 +989,14 @@ public final class ConfigUi {
 			canvas.text(label.text, label.x, label.y, label.color, false);
 		}
 		int listWidth = providerListWidth();
-		if (providerPageCount > 1) {
-			int pageY = contentBottom - 52 - 18 - 11;
-			String page = tr("autoi18n.providers.page", providerPage + 1, providerPageCount);
-			canvas.text(UiRender.truncate(canvas, page, listWidth), left, pageY, COLOR_GRAY, false);
+		if (providerListScrollable) {
+			int trackHeight = providerVisibleRows * 22;
+			int total = Math.max(1, draft.providers.size());
+			int thumbHeight = Math.max(12, trackHeight * providerVisibleRows / total);
+			int maxScroll = providerScrollMax();
+			int thumbY = providerListY1 + (trackHeight - thumbHeight) * providerScroll / Math.max(1, maxScroll);
+			canvas.fill(providerListX2 - 2, providerListY1, providerListX2, providerListY1 + trackHeight, 0x553E4754);
+			canvas.fill(providerListX2 - 2, thumbY, providerListX2, thumbY + thumbHeight, 0xFF66E0FF);
 		}
 		for (UiButton button : profileButtons) {
 			button.render(canvas, mouseX, mouseY);
@@ -1011,11 +1010,11 @@ public final class ConfigUi {
 		if (providerIndex < 0 || providerIndex >= draft.providers.size() || providerUnknownType) {
 			return;
 		}
-		if (!providerFieldPageText.isEmpty()) {
-			int rightX = left + listWidth + 10;
-			int rightWidth = contentWidth - listWidth - 10;
-			int textWidth = canvas.textWidth(providerFieldPageText);
-			canvas.text(providerFieldPageText, rightX + rightWidth - textWidth, providerFieldPageTextY, COLOR_DIM, false);
+		if (providerFieldScrollable) {
+			int fieldCount = ProviderRegistry.builtin().descriptor(draft.providers.get(providerIndex).type) == null ? 0
+				: ProviderRegistry.builtin().descriptor(draft.providers.get(providerIndex).type).fields().size();
+			renderScrollbar(canvas, providerFieldsX2 + 2, providerFieldsY1, providerFieldsY2, providerFieldScroll,
+				Math.max(0, fieldCount - providerFieldRowsPerPage), fieldCount);
 		}
 	}
 
@@ -1040,9 +1039,11 @@ public final class ConfigUi {
 				profile.settings.put(field.key(), "");
 			}
 		}
+		profile.settings.put("concurrency", Integer.toString(ProviderRateLimits.defaultConcurrency(type)));
+		profile.settings.put("requestDelayMs", Long.toString(ProviderRateLimits.defaultRequestDelayMs(type)));
 		draft.providers.add(profile);
 		providerIndex = draft.providers.size() - 1;
-		providerFieldPage = 0;
+		providerFieldScroll = 0;
 		providerTestResult = null;
 		localError = "";
 		rebuild();
@@ -1059,7 +1060,7 @@ public final class ConfigUi {
 			draft.activeProvider = draft.providers.isEmpty() ? "" : draft.providers.get(0).name;
 		}
 		providerIndex = Math.min(providerIndex, draft.providers.size() - 1);
-		providerFieldPage = 0;
+		providerFieldScroll = 0;
 		providerTestResult = null;
 		localError = "";
 		rebuild();
@@ -1094,7 +1095,7 @@ public final class ConfigUi {
 			}
 		}
 		profile.type = descriptors.get((current + 1) % descriptors.size()).typeId();
-		providerFieldPage = 0;
+		providerFieldScroll = 0;
 		providerTestResult = null;
 		localError = "";
 		rebuild();
@@ -1112,8 +1113,16 @@ public final class ConfigUi {
 		ProviderProfile testProfile = draft.providers.get(providerIndex).copy();
 		providerTestResult = null;
 		providerTestProfileName = testProfile.name;
+		providerTesting = true;
 		updateStates();
-		AutoI18nRuntime.startProviderTest(testProfile, result -> providerTestResult = result);
+		boolean started = AutoI18nRuntime.startProviderTest(testProfile, result -> {
+			providerTesting = false;
+			providerTestResult = result;
+		});
+		if (!started) {
+			providerTesting = false;
+			updateStates();
+		}
 	}
 
 	// ------------------------------------------------------------ namespaces
@@ -1125,17 +1134,37 @@ public final class ConfigUi {
 			return;
 		}
 		namespaceEditorOpen = false;
-		namespaceWarning = !shownInventory.modsWithoutEnUsLang().isEmpty();
+		String targetLocale = AutoI18nRuntime.effectiveTargetLocale();
+		int otherLangNoEnUs = shownInventory.modsWithLangFilesButNoEnUs(targetLocale).size();
+		int noLang = shownInventory.modsWithoutAnyLang().size();
+		namespaceWarning = otherLangNoEnUs > 0 || noLang > 0;
+		namespaceWarningText = namespaceWarning
+			? tr("autoi18n.namespaces.warning_no_lang", otherLangNoEnUs, noLang) : "";
 		namespaceRowsTop = contentTop + (namespaceWarning ? 27 : 15);
 		namespaceListBottom = contentBottom - 24;
 		int maxRows = Math.max(1, (namespaceListBottom - namespaceRowsTop) / 22);
+		namespaceVisibleRows = maxRows;
 		List<NamespaceInventory> namespaces = new ArrayList<>(shownInventory.namespaces().values());
-		namespacePageCount = Math.max(1, (namespaces.size() + maxRows - 1) / maxRows);
-		namespacePage = Math.max(0, Math.min(namespacePage, namespacePageCount - 1));
+		namespaceListScrollable = namespaces.size() > maxRows;
 		if (selectedNamespace == null || shownInventory.namespace(selectedNamespace) == null) {
 			selectedNamespace = namespaces.isEmpty() ? null : namespaces.get(0).namespace();
 		}
-		int start = namespacePage * maxRows;
+		int maxScroll = Math.max(0, namespaces.size() - maxRows);
+		namespaceScroll = Math.max(0, Math.min(namespaceScroll, maxScroll));
+		int selectedIndex = -1;
+		for (int i = 0; i < namespaces.size(); i++) {
+			if (namespaces.get(i).namespace().equals(selectedNamespace)) {
+				selectedIndex = i;
+				break;
+			}
+		}
+		if (selectedIndex >= 0 && selectedIndex != namespaceScrollAnchor) {
+			if (selectedIndex < namespaceScroll || selectedIndex >= namespaceScroll + maxRows) {
+				namespaceScroll = Math.max(0, Math.min(selectedIndex, maxScroll));
+			}
+		}
+		namespaceScrollAnchor = selectedIndex;
+		int start = namespaceScroll;
 		int end = Math.min(namespaces.size(), start + maxRows);
 		int selectWidth = Math.min(150, Math.max(96, contentWidth / 4));
 		int translateWidth = 78;
@@ -1150,14 +1179,12 @@ public final class ConfigUi {
 			namespaceRows.add(new NamespaceRow(namespace, name, rowY, selectWidth, translateWidth, select, translate));
 		}
 		int buttonGap = 4;
-		int usable = contentWidth - buttonGap * 5;
-		int weights = 105 + 68 + 88 + 92 + 52 + 54;
+		int usable = contentWidth - buttonGap * 3;
+		int weights = 105 + 68 + 88 + 92;
 		int translateAllWidth = usable * 105 / weights;
 		int exportWidth = usable * 68 / weights;
 		int rescanWidth = usable * 88 / weights;
-		int editWidth = usable * 92 / weights;
-		int prevWidth = usable * 52 / weights;
-		int nextWidth = usable * 54 / weights;
+		int editWidth = usable - translateAllWidth - exportWidth - rescanWidth;
 		int x = left;
 		int y = contentBottom - 20;
 		namespaceTranslateAllButton = addButton(namespaceButtons, x, y, translateAllWidth, 20,
@@ -1172,22 +1199,6 @@ public final class ConfigUi {
 		namespaceEditButton = addButton(namespaceButtons, x, y, editWidth, 20, () -> tr("autoi18n.button.edit_translations"),
 			this::openNamespaceEditor);
 		namespaceEditButton.active = selectedNamespace != null;
-		x += editWidth + buttonGap;
-		namespacePrevButton = addButton(namespaceButtons, x, y, prevWidth, 20, () -> tr("autoi18n.button.prev"), () -> {
-			if (namespacePage > 0) {
-				namespacePage--;
-				rebuild();
-			}
-		});
-		x += prevWidth + buttonGap;
-		namespaceNextButton = addButton(namespaceButtons, x, y, nextWidth, 20, () -> tr("autoi18n.button.next"), () -> {
-			if (namespacePage + 1 < namespacePageCount) {
-				namespacePage++;
-				rebuild();
-			}
-		});
-		namespacePrevButton.active = namespacePage > 0;
-		namespaceNextButton.active = namespacePage + 1 < namespacePageCount;
 	}
 
 	private void openNamespaceEditor() {
@@ -1208,7 +1219,7 @@ public final class ConfigUi {
 		editorKeys.addAll(editorValues.keySet());
 		editorBaseValues = new TreeMap<>(editorValues);
 		editorOriginalOverrides = new TreeMap<>(AutoI18nRuntime.editorOverrides(editorLocale, editorNamespace));
-		editorPage = 0;
+		editorScroll = 0;
 		namespaceEditorOpen = true;
 		localError = "";
 		rebuild();
@@ -1220,13 +1231,15 @@ public final class ConfigUi {
 		int buttonsY = contentBottom - 20;
 		int rowsPerPage = Math.max(1, (buttonsY - 4 - rowsTop) / 22);
 		editorRowsPerPage = rowsPerPage;
-		editorPageCount = Math.max(1, (editorKeys.size() + rowsPerPage - 1) / rowsPerPage);
-		editorPage = Math.max(0, Math.min(editorPage, editorPageCount - 1));
-		editorHeaderText = tr("autoi18n.editor.header", editorNamespace, editorLocale, editorKeys.size(),
-			editorPage + 1, editorPageCount);
+		editorRowsTop = rowsTop;
+		editorRowsBottom = rowsTop + rowsPerPage * 22;
+		int maxScroll = Math.max(0, editorKeys.size() - rowsPerPage);
+		editorScroll = Math.max(0, Math.min(editorScroll, maxScroll));
+		editorScrollable = maxScroll > 0;
+		editorHeaderText = tr("autoi18n.editor.header", editorNamespace, editorLocale, editorKeys.size());
 		editorKeyLabelWidth = Math.min(200, Math.max(140, contentWidth * 2 / 5));
 		NamespaceInventory namespace = shownInventory.namespace(editorNamespace);
-		int start = editorPage * rowsPerPage;
+		int start = editorScroll;
 		int end = Math.min(editorKeys.size(), start + rowsPerPage);
 		for (int index = start; index < end; index++) {
 			String key = editorKeys.get(index);
@@ -1239,37 +1252,14 @@ public final class ConfigUi {
 			editorBindings.add(new EditorBinding(key, field));
 		}
 		int gap = 4;
-		int usable = contentWidth - gap * 3;
-		int weights = 80 + 70 + 70 + 150;
-		int backWidth = usable * 80 / weights;
-		int prevWidth = usable * 70 / weights;
-		int nextWidth = usable * 70 / weights;
+		int usable = contentWidth - gap;
+		int backWidth = Math.min(160, usable / 3);
 		int x = left;
 		int y = buttonsY;
 		addButton(editorButtons, x, y, backWidth, 20, () -> tr("autoi18n.button.back"), this::closeNamespaceEditor);
 		x += backWidth + gap;
-		UiButton prev = addButton(editorButtons, x, y, prevWidth, 20, () -> tr("autoi18n.button.prev"), () -> {
-			applyEditorPage();
-			if (editorPage > 0) {
-				editorPage--;
-				rebuild();
-			}
-		});
-		prev.active = editorPage > 0;
-		x += prevWidth + gap;
-		UiButton next = addButton(editorButtons, x, y, nextWidth, 20, () -> tr("autoi18n.button.next"), () -> {
-			applyEditorPage();
-			if (editorPage + 1 < editorPageCount) {
-				editorPage++;
-				rebuild();
-			}
-		});
-		next.active = editorPage + 1 < editorPageCount;
-		x += nextWidth + gap;
-		addButton(editorButtons, x, y, usable - backWidth - prevWidth - nextWidth, 20, () -> tr("autoi18n.button.apply"),
+		addButton(editorButtons, x, y, usable - backWidth, 20, () -> tr("autoi18n.button.apply"),
 			this::saveNamespaceEditor);
-		editorPageText = tr("autoi18n.page.indicator", editorPage + 1, editorPageCount);
-		editorPageTextY = buttonsY - 13;
 	}
 
 	private void applyEditorPage() {
@@ -1380,12 +1370,10 @@ public final class ConfigUi {
 		String target = AutoI18nRuntime.effectiveTargetLocale();
 		CoverageStats overall = inventory.overallStats(target);
 		String summary = tr("autoi18n.namespaces.summary", inventory.namespaces().size(), target, overall.enUsKeys(),
-			overall.translatedKeys(), Math.round(overall.coverage() * 100.0) + "%", inventory.missingKeyCount(target),
-			namespacePage + 1, namespacePageCount);
+			overall.translatedKeys(), Math.round(overall.coverage() * 100.0) + "%", inventory.missingKeyCount(target));
 		canvas.text(UiRender.truncate(canvas, summary, contentWidth), left, contentTop, COLOR_CYAN, false);
-		if (namespaceWarning) {
-			String warning = tr("autoi18n.namespaces.warning_no_lang", inventory.modsWithoutEnUsLang().size());
-			canvas.text(UiRender.truncate(canvas, warning, contentWidth), left, contentTop + 11, COLOR_YELLOW, false);
+		if (namespaceWarning && !namespaceWarningText.isEmpty()) {
+			canvas.text(UiRender.truncate(canvas, namespaceWarningText, contentWidth), left, contentTop + 11, COLOR_YELLOW, false);
 		}
 		for (UiButton button : namespaceButtons) {
 			button.render(canvas, mouseX, mouseY);
@@ -1405,18 +1393,40 @@ public final class ConfigUi {
 			row.selectButton.render(canvas, mouseX, mouseY);
 			row.translateButton.render(canvas, mouseX, mouseY);
 			CoverageStats stats = namespace.stats(target);
-			String modNames = modNames(namespace.modNames());
-			String info = namespace.hasEnUs()
-				? tr("autoi18n.namespace.row_info", modNames, stats.enUsKeys(), stats.translatedKeys(),
-					Math.round(stats.coverage() * 100.0) + "%", stats.missingKeys())
-				: tr("autoi18n.namespace.no_en_us", modNames);
-			if (namespace.hasEnUs() && stats.enUsKeys() > 0 && stats.coverage() < currentConfig.lowCoverageThreshold) {
+			int liveTranslated = AutoI18nRuntime.liveTranslatedCount(namespace, target);
+			int totalKeys = stats.enUsKeys();
+			int liveMissing = Math.max(0, totalKeys - liveTranslated);
+			double liveCoverage = totalKeys == 0 ? (liveMissing == 0 ? 1.0 : 0.0) : (double) liveTranslated / totalKeys;
+			String modNames = displayModNames(namespace.namespace(), namespace.modNames());
+			String info;
+			if (namespace.hasEnUs()) {
+				info = modNames.isEmpty()
+					? tr("autoi18n.namespace.row_info_nomod", totalKeys, liveTranslated,
+						Math.round(liveCoverage * 100.0) + "%", liveMissing)
+					: tr("autoi18n.namespace.row_info", modNames, totalKeys, liveTranslated,
+						Math.round(liveCoverage * 100.0) + "%", liveMissing);
+			} else {
+				int targetKeys = namespace.language(target).size();
+				if (targetKeys > 0) {
+					info = modNames.isEmpty()
+						? tr("autoi18n.namespace.has_target_only_nomod", targetKeys, target)
+						: tr("autoi18n.namespace.has_target_only", modNames, targetKeys, target);
+				} else {
+					info = modNames.isEmpty() ? tr("autoi18n.namespace.no_en_us_nomod")
+						: tr("autoi18n.namespace.no_en_us", modNames);
+				}
+			}
+			if (namespace.hasEnUs() && totalKeys > 0 && liveCoverage < currentConfig.lowCoverageThreshold) {
 				info += " ⚠";
 			}
 			int infoX = left + row.selectWidth + 8;
 			int infoWidth = Math.max(20, contentWidth - row.selectWidth - row.translateWidth - 20);
 			canvas.text(UiRender.truncate(canvas, info, infoWidth), infoX, row.y + 6,
 				namespace.hasEnUs() ? (selected ? COLOR_WHITE : COLOR_GRAY) : COLOR_YELLOW, false);
+		}
+		if (namespaceListScrollable) {
+			renderScrollbar(canvas, left + contentWidth - 2, namespaceRowsTop, namespaceRowsTop + namespaceVisibleRows * 22,
+				namespaceScroll, namespaceScrollMax(), inventory.namespaces().size());
 		}
 	}
 
@@ -1428,9 +1438,9 @@ public final class ConfigUi {
 		for (EditorBinding binding : editorBindings) {
 			binding.field.render(canvas);
 		}
-		if (!editorPageText.isEmpty()) {
-			int textWidth = canvas.textWidth(editorPageText);
-			canvas.text(editorPageText, left + contentWidth - textWidth, editorPageTextY, COLOR_DIM, false);
+		if (editorScrollable) {
+			renderScrollbar(canvas, left + contentWidth - 2, editorRowsTop, editorRowsBottom, editorScroll,
+				Math.max(0, editorKeys.size() - editorRowsPerPage), editorKeys.size());
 		}
 		for (UiButton button : editorButtons) {
 			button.render(canvas, mouseX, mouseY);
@@ -1446,35 +1456,33 @@ public final class ConfigUi {
 		return String.join(", ", names);
 	}
 
+	private static String displayModNames(String namespace, Map<String, String> modNames) {
+		List<String> names = new ArrayList<>();
+		for (Map.Entry<String, String> entry : modNames.entrySet()) {
+			String name = entry.getValue();
+			String shown = name == null || name.isBlank() ? entry.getKey() : name;
+			if (namespace != null && shown.equalsIgnoreCase(namespace)) {
+				continue;
+			}
+			names.add(shown);
+		}
+		return String.join(", ", names);
+	}
+
 	// ---------------------------------------------------------------- report
 
 	private void buildReport() {
 		int buttonGap = 4;
-		int usable = contentWidth - buttonGap * 3;
-		int exportWidth = usable * 110 / 385;
-		int refreshWidth = usable * 100 / 385;
-		int pagerWidth = usable * 85 / 385;
+		int usable = contentWidth - buttonGap;
+		int exportWidth = usable / 2;
 		int x = left;
 		int y = contentBottom - 20;
 		addButton(reportButtons, x, y, exportWidth, 20, () -> tr("autoi18n.button.export_all"), AutoI18nRuntime::startExport);
 		x += exportWidth + buttonGap;
-		addButton(reportButtons, x, y, refreshWidth, 20, () -> tr("autoi18n.button.refresh_report"), () -> {
+		addButton(reportButtons, x, y, usable - exportWidth, 20, () -> tr("autoi18n.button.refresh_report"), () -> {
 			AutoI18nRuntime.reloadLastReportFromDisk();
 			reportRevision = -1;
 		});
-		x += refreshWidth + buttonGap;
-		reportPrevButton = addButton(reportButtons, x, y, pagerWidth, 20, () -> tr("autoi18n.button.prev"), () -> {
-			if (reportPage > 0) {
-				reportPage--;
-			}
-		});
-		x += pagerWidth + buttonGap;
-		reportNextButton = addButton(reportButtons, x, y, usable - exportWidth - refreshWidth - pagerWidth, 20,
-			() -> tr("autoi18n.button.next"), () -> {
-				if (reportPage + 1 < reportPageCount) {
-					reportPage++;
-				}
-			});
 		reportRevision = -1;
 		reportVisualWidth = -1;
 		rebuildReportRaw();
@@ -1500,6 +1508,36 @@ public final class ConfigUi {
 		addReportLine(tr(status.message), status.lastError.isBlank() ? COLOR_CYAN : COLOR_RED);
 		if (!status.lastError.isBlank()) {
 			addReportLine(LocalizedText.of("autoi18n.report.last_error", status.lastError), COLOR_RED);
+		}
+		if (status.busy && status.progress != null) {
+			TranslationProgress progress = status.progress;
+			addReportLine(LocalizedText.of("autoi18n.report.live_header", status.providerName), COLOR_GOLD);
+			if (!status.currentNamespace.isBlank()) {
+				addReportLine(LocalizedText.of("autoi18n.report.live_namespace", status.currentNamespace,
+					status.namespaceIndex, status.namespaceTotal), COLOR_CYAN);
+			}
+			addReportLine(LocalizedText.of("autoi18n.report.live_progress", progress.processed(), progress.total(),
+				progress.translated(), progress.failed(), progress.cacheHits(), progress.overridesResolved(),
+				progress.batches(), progress.requests()), COLOR_WHITE);
+			if (progress.currentKey() != null && !progress.currentKey().isBlank()) {
+				addReportLine(LocalizedText.of("autoi18n.report.live_current_key", progress.currentKey()), COLOR_GRAY);
+			}
+			addReportLine(LocalizedText.of("autoi18n.report.live_totals", status.totalTranslated, status.totalFailed,
+				status.totalCacheHits, status.totalRequests), COLOR_DIM);
+			reportRaw.add(new StyledLine("", COLOR_GRAY));
+		}
+		List<LocalizedText> liveActivity = AutoI18nRuntime.liveActivity();
+		if (!liveActivity.isEmpty()) {
+			addReportLine(LocalizedText.of("autoi18n.report.live_activity_title"), COLOR_GOLD);
+			int from = Math.max(0, liveActivity.size() - 12);
+			for (int i = from; i < liveActivity.size(); i++) {
+				LocalizedText entry = liveActivity.get(i);
+				String text = tr(entry);
+				int color = "autoi18n.live.key_failed".equals(entry.key()) ? COLOR_RED
+					: "autoi18n.live.request".equals(entry.key()) ? COLOR_CYAN : COLOR_GRAY;
+				reportRaw.add(new StyledLine(text, color));
+			}
+			reportRaw.add(new StyledLine("", COLOR_GRAY));
 		}
 		if (!AutoI18nRuntime.configWarning().isBlank()) {
 			addReportLine(LocalizedText.of("autoi18n.report.config_warning", AutoI18nRuntime.configWarning()), COLOR_YELLOW);
@@ -1552,13 +1590,26 @@ public final class ConfigUi {
 		reportRaw.add(new StyledLine("", COLOR_GRAY));
 
 		addReportLine(LocalizedText.of("autoi18n.report.section_no_lang"), COLOR_GOLD);
-		List<ModSummary> noLang = inventory.modsWithoutEnUsLang();
-		if (noLang.isEmpty()) {
+		List<ModSummary> otherLangNoEnUs = inventory.modsWithLangFilesButNoEnUs(target);
+		List<ModSummary> noLang = inventory.modsWithoutAnyLang();
+		addReportLine(LocalizedText.of("autoi18n.report.no_lang_other_summary", otherLangNoEnUs.size()), COLOR_YELLOW);
+		if (otherLangNoEnUs.isEmpty()) {
 			addReportLine(LocalizedText.of("autoi18n.report.none"), COLOR_GRAY);
 		} else {
-			for (ModSummary mod : noLang) {
-				addReportLine(LocalizedText.of("autoi18n.report.no_lang_entry", mod.modName(), mod.modId()), COLOR_YELLOW);
+			for (ModSummary mod : otherLangNoEnUs) {
+				addReportLine(LocalizedText.of("autoi18n.report.no_lang_other_entry", mod.modName(), mod.modId(),
+					String.join(", ", mod.locales())), COLOR_YELLOW);
 			}
+		}
+		addReportLine(LocalizedText.of("autoi18n.report.no_lang_none_summary", noLang.size()), COLOR_DIM);
+		int shownNoLang = 0;
+		for (ModSummary mod : noLang) {
+			if (shownNoLang >= 40) {
+				addReportLine(LocalizedText.of("autoi18n.report.more_entries", noLang.size() - shownNoLang), COLOR_DIM);
+				break;
+			}
+			addReportLine(LocalizedText.of("autoi18n.report.no_lang_entry", mod.modName(), mod.modId()), COLOR_DIM);
+			shownNoLang++;
 		}
 		if (!inventory.warnings().isEmpty()) {
 			reportRaw.add(new StyledLine("", COLOR_GRAY));
@@ -1589,38 +1640,38 @@ public final class ConfigUi {
 			}
 		}
 		reportVisualWidth = contentWidth;
-		updateReportPages(canvas);
+		updateReportScroll(canvas);
 	}
 
-	private int reportLinesPerPage(UiCanvas canvas) {
-		return Math.max(1, (contentBottom - 12 - contentTop) / Math.max(1, canvas.lineHeight()));
+	private int reportVisibleLineCount(UiCanvas canvas) {
+		return Math.max(1, (contentBottom - 24 - contentTop) / Math.max(1, canvas.lineHeight()));
 	}
 
-	private void updateReportPages(UiCanvas canvas) {
-		int perPage = reportLinesPerPage(canvas);
-		reportPageCount = Math.max(1, (reportVisual.size() + perPage - 1) / perPage);
-		reportPage = Math.max(0, Math.min(reportPage, reportPageCount - 1));
-		if (reportPrevButton != null) {
-			reportPrevButton.active = reportPage > 0;
-		}
-		if (reportNextButton != null) {
-			reportNextButton.active = reportPage + 1 < reportPageCount;
-		}
+	private void updateReportScroll(UiCanvas canvas) {
+		reportVisibleLines = reportVisibleLineCount(canvas);
+		reportScrollable = reportVisual.size() > reportVisibleLines;
+		reportScroll = Math.max(0, Math.min(reportScroll, Math.max(0, reportVisual.size() - reportVisibleLines)));
 	}
 
 	private void renderReport(UiCanvas canvas) {
 		ensureReportVisual(canvas);
-		int perPage = reportLinesPerPage(canvas);
-		int start = reportPage * perPage;
-		int end = Math.min(reportVisual.size(), start + perPage);
+		updateReportScroll(canvas);
+		int start = reportScroll;
+		int end = Math.min(reportVisual.size(), start + reportVisibleLines);
 		int y = contentTop;
 		for (int i = start; i < end; i++) {
 			StyledLine line = reportVisual.get(i);
 			canvas.text(line.text, left, y, line.color, false);
 			y += canvas.lineHeight();
 		}
-		String page = tr("autoi18n.report.page", reportPage + 1, reportPageCount);
-		canvas.text(page, left, contentBottom - 31, COLOR_DIM, false);
+		if (reportScrollable) {
+			renderScrollbar(canvas, left + contentWidth - 2, contentTop, contentTop + reportVisibleLines * canvas.lineHeight(),
+				reportScroll, Math.max(0, reportVisual.size() - reportVisibleLines), reportVisual.size());
+		}
+		if (!reportVisual.isEmpty()) {
+			String page = tr("autoi18n.report.page", start + 1, end, reportVisual.size());
+			canvas.text(page, left, contentBottom - 31, COLOR_DIM, false);
+		}
 		for (UiButton button : reportButtons) {
 			button.render(canvas, mouseX, mouseY);
 		}
@@ -1711,6 +1762,106 @@ public final class ConfigUi {
 		return focusedField != null && focusedField.charTyped(c);
 	}
 
+	public boolean mouseScrolled(double mx, double my, double scrollAmount) {
+		int delta = (int) Math.signum(scrollAmount);
+		if (delta == 0) {
+			return false;
+		}
+		if (tab == Tab.GENERAL) {
+			if (mx < left || mx >= left + contentWidth || my < contentTop || my >= contentBottom) {
+				return false;
+			}
+			if (!applyGeneral(true)) {
+				return true;
+			}
+			int next = Math.max(0, Math.min(generalScroll - delta, generalScrollMax()));
+			if (next != generalScroll) {
+				generalScroll = next;
+				rebuild();
+			}
+			return true;
+		}
+		if (tab == Tab.PROVIDERS) {
+			if (providerListScrollable && mx >= providerListX1 && mx < providerListX2
+				&& my >= providerListY1 && my < providerListY2) {
+				int next = Math.max(0, Math.min(providerScroll - delta, providerScrollMax()));
+				if (next != providerScroll) {
+					providerScroll = next;
+					rebuild();
+				}
+				return true;
+			}
+			if (providerFieldScrollable && mx >= providerFieldsX1 && mx < providerFieldsX2
+				&& my >= providerFieldsY1 && my < providerFieldsY2) {
+				applyProviderEditor();
+				ProviderDescriptor descriptor = providerIndex >= 0 && providerIndex < draft.providers.size()
+					? ProviderRegistry.builtin().descriptor(draft.providers.get(providerIndex).type) : null;
+				int fieldCount = descriptor == null ? 0 : descriptor.fields().size();
+				int maxScroll = Math.max(0, fieldCount - providerFieldRowsPerPage);
+				int next = Math.max(0, Math.min(providerFieldScroll - delta, maxScroll));
+				if (next != providerFieldScroll) {
+					providerFieldScroll = next;
+					rebuild();
+				}
+				return true;
+			}
+			return false;
+		}
+		if (tab == Tab.NAMESPACES) {
+			if (namespaceEditorOpen) {
+				if (!editorScrollable || mx < left || mx >= left + contentWidth
+					|| my < editorRowsTop || my >= editorRowsBottom) {
+					return false;
+				}
+				applyEditorPage();
+				int maxScroll = Math.max(0, editorKeys.size() - editorRowsPerPage);
+				int next = Math.max(0, Math.min(editorScroll - delta, maxScroll));
+				if (next != editorScroll) {
+					editorScroll = next;
+					rebuild();
+				}
+				return true;
+			}
+			if (!namespaceListScrollable || mx < left || mx >= left + contentWidth
+				|| my < namespaceRowsTop || my >= namespaceListBottom) {
+				return false;
+			}
+			int maxScroll = namespaceScrollMax();
+			int next = Math.max(0, Math.min(namespaceScroll - delta, maxScroll));
+			if (next != namespaceScroll) {
+				namespaceScroll = next;
+				rebuild();
+			}
+			return true;
+		}
+		if (tab == Tab.REPORT) {
+			if (mx < left || mx >= left + contentWidth || my < contentTop || my >= contentBottom) {
+				return false;
+			}
+			int maxScroll = Math.max(0, reportVisual.size() - reportVisibleLines);
+			if (maxScroll <= 0) {
+				return false;
+			}
+			int next = Math.max(0, Math.min(reportScroll - delta, maxScroll));
+			if (next != reportScroll) {
+				reportScroll = next;
+			}
+			return true;
+		}
+		return false;
+	}
+
+	public boolean hasFocusedField() {
+		return focusedField != null;
+	}
+
+	public int[] focusedFieldBounds() {
+		if (focusedField == null) {
+			return null;
+		}
+		return new int[] { focusedField.x, focusedField.y, focusedField.width, focusedField.height };
+	}
+
 	public void tick() {
 		if (noticeTicks > 0) {
 			noticeTicks--;
@@ -1738,7 +1889,7 @@ public final class ConfigUi {
 			stopButton.active = busy && status.cancellable;
 		}
 		if (providerTestButton != null) {
-			providerTestButton.active = !busy && providerIndex >= 0 && providerIndex < draft.providers.size();
+			providerTestButton.active = !providerTesting && providerIndex >= 0 && providerIndex < draft.providers.size();
 		}
 		for (NamespaceRow row : namespaceRows) {
 			row.translateButton.active = !busy && row.namespace.hasEnUs();
@@ -1802,6 +1953,14 @@ public final class ConfigUi {
 			} else {
 				RuntimeStatus status = AutoI18nRuntime.status();
 				String message = tr(status.message);
+				if (status.busy && status.progress != null) {
+					TranslationProgress progress = status.progress;
+					String currentKey = progress.currentKey() == null || progress.currentKey().isBlank() ? "…"
+						: progress.currentKey();
+					message = message + " · " + tr("autoi18n.status.translating_progress", progress.processed(),
+						progress.total(), status.totalTranslated, status.totalFailed, status.totalCacheHits,
+						status.totalRequests, currentKey);
+				}
 				line = status.lastError.isBlank() ? message : message + " · " + status.lastError;
 				color = status.lastError.isBlank() ? COLOR_CYAN : COLOR_RED;
 			}

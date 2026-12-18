@@ -81,6 +81,14 @@ public final class LegacyAConfigScreen extends Screen {
 	}
 
 	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
+		if (ui.mouseScrolled(mouseX, mouseY, scrollY)) {
+			return true;
+		}
+		return super.mouseScrolled(mouseX, mouseY, scrollY);
+	}
+
+	@Override
 	public void onClose() {
 		ui.onClose();
 		Minecraft client = Minecraft.getInstance();

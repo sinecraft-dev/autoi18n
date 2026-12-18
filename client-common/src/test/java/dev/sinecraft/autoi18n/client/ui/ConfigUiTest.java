@@ -85,26 +85,70 @@ class ConfigUiTest {
 	}
 
 	@Test
-	void generalTabPaginatesWhenWindowIsShort() {
+	void generalTabScrollsWhenWindowIsShort() {
 		FakeCanvas canvas = new FakeCanvas();
 		ConfigUi ui = new ConfigUi(new FakeHost());
 		ui.resize(495, 256);
 		ui.render(canvas, 0, 0);
-		assertTrue(ui.generalPageCountTotal() > 1);
-		assertEquals(0, ui.generalPageNumber());
+		assertTrue(ui.generalScrollMax() > 0);
+		assertEquals(0, ui.generalScrollTop());
 
-		int contentWidth = 479;
-		int left = 8;
-		int pagerY = 190;
-		int nextX = left + contentWidth - 86 + 40;
-		assertTrue(ui.mouseClicked(nextX, pagerY + 10, 0));
-		ui.render(canvas, nextX, pagerY + 10);
-		assertEquals(1, ui.generalPageNumber());
+		assertTrue(ui.mouseScrolled(100, 100, -1));
+		ui.render(canvas, 100, 100);
+		assertEquals(1, ui.generalScrollTop());
+		for (int i = 0; i < 20; i++) {
+			ui.mouseScrolled(100, 100, -1);
+		}
+		ui.render(canvas, 100, 100);
+		assertEquals(ui.generalScrollMax(), ui.generalScrollTop());
+		for (int i = 0; i < 20; i++) {
+			ui.mouseScrolled(100, 100, 1);
+		}
+		ui.render(canvas, 100, 100);
+		assertEquals(0, ui.generalScrollTop());
+	}
 
-		int prevX = left + 40;
-		assertTrue(ui.mouseClicked(prevX, pagerY + 10, 0));
-		ui.render(canvas, prevX, pagerY + 10);
-		assertEquals(0, ui.generalPageNumber());
+	@Test
+	void providerListScrollsWithMouseWheelInsteadOfPaging() {
+		dev.sinecraft.autoi18n.core.AutoI18nConfig previous = dev.sinecraft.autoi18n.client.AutoI18nRuntime.configCopy();
+		try {
+			dev.sinecraft.autoi18n.core.AutoI18nConfig config = dev.sinecraft.autoi18n.core.AutoI18nConfig.defaults();
+			config.providers.clear();
+			for (int i = 0; i < 8; i++) {
+				config.providers.add(new dev.sinecraft.autoi18n.core.ProviderProfile("p" + i, "openai_compatible"));
+			}
+			config.activeProvider = "p0";
+			dev.sinecraft.autoi18n.client.AutoI18nRuntime.applyConfig(config, false);
+
+			FakeCanvas canvas = new FakeCanvas();
+			ConfigUi ui = new ConfigUi(new FakeHost());
+			ui.resize(495, 256);
+			assertTrue(ui.selectTabForSmoke(1));
+			ui.render(canvas, 100, 80);
+			assertTrue(ui.providerScrollMax() > 0);
+			assertEquals(0, ui.providerScrollTop());
+
+			// scrolling inside the list moves it without snapping back to the selected profile
+			assertTrue(ui.mouseScrolled(20, 80, -1));
+			ui.render(canvas, 20, 80);
+			assertEquals(1, ui.providerScrollTop());
+			for (int i = 0; i < 10; i++) {
+				assertTrue(ui.mouseScrolled(20, 80, -1));
+			}
+			ui.render(canvas, 20, 80);
+			assertEquals(ui.providerScrollMax(), ui.providerScrollTop());
+			for (int i = 0; i < 10; i++) {
+				assertTrue(ui.mouseScrolled(20, 80, 1));
+			}
+			ui.render(canvas, 20, 80);
+			assertEquals(0, ui.providerScrollTop());
+
+			// wheel outside the list is ignored
+			assertTrue(!ui.mouseScrolled(300, 80, -1));
+			assertEquals(0, ui.providerScrollTop());
+		} finally {
+			dev.sinecraft.autoi18n.client.AutoI18nRuntime.applyConfig(previous, false);
+		}
 	}
 
 	@Test
