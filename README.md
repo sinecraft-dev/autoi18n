@@ -193,10 +193,10 @@ adapters/mc-legacy-a/                         1.20.1 / 1.21.1 的 Screen、UiCan
 adapters/mc-legacy-b/                         1.21.11 的 Screen、UiCanvas、ClientPlatform 适配
 adapters/mc-modern/                           26.4 的 Screen、UiCanvas、ClientPlatform 适配
 adapters/neoforge-mixins/                     NeoForge 三参 ClientLanguage 构造与 componentStorage 适配 Mixin
-platforms/fabric-1.20.1 … fabric-26.4         Fabric 入口、ModMenu 集成、快捷键、Fabric 元数据与 Mixin 配置
-platforms/neoforge-1.21.1 … neoforge-26.4     NeoForge 入口、模组扫描（ModList / IModFile / JarContents）、快捷键、neoforge.mods.toml、pack.mcmeta 与 Mixin 配置
-platforms/forge-1.20.1                        Forge 1.20.1 入口、模组扫描（ModList / IModFile / SecureJar）、mods.toml（legacyforge + refmap）
-platforms/forge-26.4                          Forge 26.4 入口、模组扫描（ModList / IModFile / SecureJar）、mods.toml（ForgeGradle 7 + 新事件总线）
+platforms/fabric/1.20.1 … 26.4         Fabric 入口、ModMenu 集成、快捷键、Fabric 元数据与 Mixin 配置
+platforms/neoforge/1.21.1 … 26.4     NeoForge 入口、模组扫描（ModList / IModFile / JarContents）、快捷键、neoforge.mods.toml、pack.mcmeta 与 Mixin 配置
+platforms/forge/1.20.1                        Forge 1.20.1 入口、模组扫描（ModList / IModFile / SecureJar）、mods.toml（legacyforge + refmap）
+platforms/forge/26.4                          Forge 26.4 入口、模组扫描（ModList / IModFile / SecureJar）、mods.toml（ForgeGradle 7 + 新事件总线）
 core/src/test/                                JUnit 5 核心逻辑测试
 client-common/src/test/                       ConfigUi 与语言文件对齐测试
 ```
@@ -374,10 +374,10 @@ adapters/mc-legacy-a/                         1.20.1 / 1.21.1 Screen, UiCanvas a
 adapters/mc-legacy-b/                         1.21.11 Screen, UiCanvas and ClientPlatform adapter
 adapters/mc-modern/                           26.4 Screen, UiCanvas and ClientPlatform adapter
 adapters/neoforge-mixins/                     NeoForge three-argument ClientLanguage constructor and componentStorage mixin
-platforms/fabric-1.20.1 … fabric-26.4        Fabric entry points, ModMenu integration, key bindings, metadata and mixin configs
-platforms/neoforge-1.21.1 … neoforge-26.4    NeoForge entry points, mod scanning (ModList / IModFile / JarContents), key bindings, neoforge.mods.toml, pack.mcmeta and mixin configs
-platforms/forge-1.20.1                        Forge 1.20.1 entry point, mod scanner (ModList / IModFile / SecureJar) and mods.toml (legacyforge + mixin refmap)
-platforms/forge-26.4                          Forge 26.4 entry point, mod scanner (ModList / IModFile / SecureJar) and mods.toml (ForgeGradle 7 + new event bus)
+platforms/fabric/1.20.1 … 26.4        Fabric entry points, ModMenu integration, key bindings, metadata and mixin configs
+platforms/neoforge/1.21.1 … 26.4    NeoForge entry points, mod scanning (ModList / IModFile / JarContents), key bindings, neoforge.mods.toml, pack.mcmeta and mixin configs
+platforms/forge/1.20.1                        Forge 1.20.1 entry point, mod scanner (ModList / IModFile / SecureJar) and mods.toml (legacyforge + mixin refmap)
+platforms/forge/26.4                          Forge 26.4 entry point, mod scanner (ModList / IModFile / SecureJar) and mods.toml (ForgeGradle 7 + new event bus)
 core/src/test/                                JUnit 5 core logic tests
 client-common/src/test/                       ConfigUi and language file parity tests
 ```
