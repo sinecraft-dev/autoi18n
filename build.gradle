@@ -60,3 +60,8 @@ project(':client-common') {
 		testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 	}
 }
+
+// Root `build` builds every platform module and shared module of this mod.
+tasks.named('build') {
+	dependsOn subprojects.collect { "${it.path}:build" }
+}
